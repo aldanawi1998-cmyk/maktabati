@@ -4251,4 +4251,12 @@ document.addEventListener('click',function(e){
   bg.addEventListener('click',function(e){if(e.target===bg)close();});
 })();
 </script>
-</body></html>
+</body></html><script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then(() => console.log('Service Worker مفعّل ✅'))
+      .catch((err) => console.log('خطأ:', err));
+  });
+}
+</script>
