@@ -1,1 +1,7 @@
-[]
+{
+  "categories": ["تفسير", "فقه", "عقيدة"],
+  "books": [
+    {"title": "كتاب 1", "author": "مؤلف", "category": "فقه", "file": "k1.epub"},
+    {"title": "كتاب 2", "author": "مؤلف", "category": "تفسير", "file": "k2.epub"}
+  ]
+}
