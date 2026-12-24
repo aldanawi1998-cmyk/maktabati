@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>إدارة مكتبتي</title>
+<style>
+  :root{
+    --bg:#f5ecc4; --card:#fffdf3; --ink:#4a3410; --accent:#8b6528; --accentD:#6e4f1d;
+    --border:#e0d2a0; --danger:#a33;
+  }
+  *{box-sizing:border-box}
+  body{font-family:Tahoma,Arial,sans-serif;background:var(--bg);color:var(--ink);margin:0;padding:16px;direction:rtl}
+  h1{font-size:20px;margin:0 0 16px;color:var(--accentD)}
+  h2{font-size:16px;color:var(--accent);margin:22px 0 10px;border-bottom:2px solid var(--border);padding-bottom:6px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
+  label{display:block;font-size:13px;margin-bottom:4px;color:var(--accentD)}
+  input[type=text],input[type=password],select{
+    width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;
+    font-size:14px;margin-bottom:10px;background:#fff;color:var(--ink)
+  }
+  input[type=file]{margin-bottom:10px;width:100%}
+  button{
+    background:var(--accent);color:#fff;border:none;border-radius:8px;
+    padding:10px 16px;font-size:14px;cursor:pointer
+  }
+  button.secondary{background:#fff;color:var(--accent);border:1px solid var(--accent)}
+  button.danger{background:var(--danger)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .bookCard{border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px;background:#fffef9}
+  .bookCard .meta{font-size:12px;color:#8b6528;margin-top:4px}
+  .status{font-size:13px;margin-top:8px;white-space:pre-wrap}
+  .status.ok{color:#2a7a2a}
+  .status.err{color:#a33}
+  .pill{display:inline-block;background:var(--border);color:var(--accentD);
+    border-radius:12px;padding:2px 10px;font-size:11px;margin-inline-start:6px}
+  .fileItem{border-top:1px dashed var(--border);padding-top:10px;margin-top:10px}
+  .fileItem:first-child{border-top:none;margin-top:0;padding-top:0}
+  .closeX{float:left;background:none;border:none;color:var(--danger);font-size:16px;cursor:pointer;padding:0}
+  .hidden{display:none}
+  .small{font-size:12px;color:#8b6528}
+</style>
+</head>
+<body>
+
+<h1>📚 إدارة مكتبتي — صفحة خاصة بالمالك</h1>
+
+<div class="card" id="settingsCard">
+  <h2 style="margin-top:0">الإعدادات (مرة واحدة فقط)</h2>
+  <label>اسم مالك المستودع (Owner)</label>
+  <input type="text" id="ghOwner" placeholder="aldanawi1998-cmyk">
+  <label>اسم المستودع (Repo)</label>
+  <input type="text" id="ghRepo" placeholder="maktabati">
+  <label>الفرع (Branch)</label>
+  <input type="text" id="ghBranch" placeholder="main">
+  <label>مفتاح GitHub الشخصي (Personal Access Token)</label>
+  <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx">
+  <div class="small">يُحفظ هذا المفتاح فقط داخل متصفحك أنت (لا يُرسل لأي مكان آخر). لا تشارك هذه الصفحة أو المفتاح مع أحد.</div>
+  <div class="row" style="margin-top:10px">
+    <button id="saveSettingsBtn">حفظ الإعدادات</button>
+    <button class="secondary" id="testConnBtn">اختبار الاتصال</button>
+  </div>
+  <div class="status" id="settingsStatus"></div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">➕ إضافة كتب جديدة</h2>
+  <label>اختر ملف أو عدة ملفات (EPUB)</label>
+  <input type="file" id="filePicker" accept=".epub" multiple>
+  <div id="fileList"></div>
+  <div class="row" style="margin-top:10px">
+    <button id="publishBtn" disabled>نشر الكل</button>
+  </div>
+  <div class="status" id="publishStatus"></div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">📖 الكتب الحالية في المكتبة</h2>
+  <button class="secondary" id="refreshBtn">تحديث القائمة</button>
+  <div id="currentBooks" style="margin-top:12px"></div>
+  <div class="status" id="listStatus"></div>
+</div>
+
+<script>
+const GH_API = 'https://api.github.com';
+
+function getSettings(){
+  return {
+    owner: document.getElementById('ghOwner').value.trim(),
+    repo: document.getElementById('ghRepo').value.trim(),
+    branch: document.getElementById('ghBranch').value.trim() || 'main',
+    token: document.getElementById('ghToken').value.trim()
+  };
+}
+
+function loadSettings(){
+  try{
+    const s = JSON.parse(localStorage.getItem('maktabati_publisher_settings') || '{}');
+    document.getElementById('ghOwner').value = s.owner || 'aldanawi1998-cmyk';
+    document.getElementById('ghRepo').value = s.repo || 'maktabati';
+    document.getElementById('ghBranch').value = s.branch || 'main';
+    document.getElementById('ghToken').value = s.token || '';
+  }catch(e){}
+}
+
+function saveSettings(){
+  const s = getSettings();
+  localStorage.setItem('maktabati_publisher_settings', JSON.stringify(s));
+  showStatus('settingsStatus', 'تم الحفظ بنجاح.', true);
+}
+
+function showStatus(id, msg, ok){
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = 'status ' + (ok ? 'ok' : 'err');
+}
+
+async function ghRequest(path, options){
+  const s = getSettings();
+  const res = await fetch(GH_API + path, {
+    ...options,
+    headers: {
+      'Accept': 'application/vnd.github+json',
+      'Authorization': 'Bearer ' + s.token,
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(options && options.headers || {})
+    }
+  });
+  const text = await res.text();
+  let data;
+  try{ data = text ? JSON.parse(text) : {}; }catch(e){ data = {message:text}; }
+  if(!res.ok){
+    throw new Error('GitHub API ' + res.status + ': ' + (data.message || 'فشل الطلب'));
+  }
+  return data;
+}
+
+function repoContentsPath(path){
+  const s = getSettings();
+  return `/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+async function getFileSha(path){
+  try{
+    const s = getSettings();
+    const data = await ghRequest(repoContentsPath(path) + '?ref=' + encodeURIComponent(s.branch), {method:'GET'});
+    return {sha: data.sha, content: data.content};
+  }catch(e){
+    if(String(e.message).includes('404')) return {sha:null, content:null};
+    throw e;
+  }
+}
+
+async function putFile(path, base64Content, message, sha){
+  const s = getSettings();
+  const body = { message, content: base64Content, branch: s.branch };
+  if(sha) body.sha = sha;
+  return ghRequest(repoContentsPath(path), {
+    method:'PUT',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body)
+  });
+}
+
+async function deleteFile(path, sha, message){
+  const s = getSettings();
+  return ghRequest(repoContentsPath(path), {
+    method:'DELETE',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ message, sha, branch: s.branch })
+  });
+}
+
+function b64FromUtf8(str){
+  return btoa(unescape(encodeURIComponent(str)));
+}
+function utf8FromB64(b64){
+  return decodeURIComponent(escape(atob(b64)));
+}
+
+function fileToBase64(file){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      const b64 = result.split(',')[1];
+      resolve(b64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function getCatalog(){
+  const info = await getFileSha('books.json');
+  if(!info.content){
+    return { catalog: {version:1, categories:[], books:[]}, sha:null };
+  }
+  const json = JSON.parse(utf8FromB64(info.content.replace(/\n/g,'')));
+  if(Array.isArray(json)){
+    return { catalog: {version:1, categories:[], books: json}, sha: info.sha };
+  }
+  return { catalog: json, sha: info.sha };
+}
+
+async function saveCatalog(catalog, sha, message){
+  catalog.version = Number(catalog.version || 0) + 1;
+  const b64 = b64FromUtf8(JSON.stringify(catalog, null, 2));
+  const result = await putFile('books.json', b64, message, sha);
+  return result.content.sha;
+}
+
+function safeFilename(name){
+  return String(name || 'book')
+    .normalize('NFC')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')
+    .replace(/\s+/g,'_')
+    .slice(0,150) || 'book.epub';
+}
+
+/* ---------- File picker / batch publish ---------- */
+let pendingFiles = [];
+
+document.getElementById('filePicker').addEventListener('change', (e) => {
+  pendingFiles = Array.from(e.target.files).map(f => ({
+    file: f,
+    title: f.name.replace(/\.epub$/i,''),
+    author: '',
+    category: 'عام'
+  }));
+  renderFileList();
+});
+
+function renderFileList(){
+  const wrap = document.getElementById('fileList');
+  wrap.innerHTML = '';
+  pendingFiles.forEach((item, idx) => {
+    const div = document.createElement('div');
+    div.className = 'fileItem';
+    div.innerHTML = `
+      <button class="closeX" title="إزالة">✕</button>
+      <label>اسم الملف: <span class="small">${item.file.name}</span></label>
+      <label>العنوان</label>
+      <input type="text" class="f-title" value="${item.title.replace(/"/g,'&quot;')}">
+      <label>المؤلف</label>
+      <input type="text" class="f-author" value="${item.author}">
+      <label>التصنيف</label>
+      <input type="text" class="f-category" value="${item.category}">
+    `;
+    div.querySelector('.closeX').addEventListener('click', () => {
+      pendingFiles.splice(idx,1);
+      renderFileList();
+    });
+    div.querySelector('.f-title').addEventListener('input', e => item.title = e.target.value);
+    div.querySelector('.f-author').addEventListener('input', e => item.author = e.target.value);
+    div.querySelector('.f-category').addEventListener('input', e => item.category = e.target.value);
+    wrap.appendChild(div);
+  });
+  document.getElementById('publishBtn').disabled = pendingFiles.length === 0;
+}
+
+document.getElementById('publishBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('publishBtn');
+  btn.disabled = true;
+  showStatus('publishStatus', 'جارِ النشر...', true);
+  try{
+    let { catalog, sha: catalogSha } = await getCatalog();
+    let done = 0;
+    for(const item of pendingFiles){
+      const filename = safeFilename(item.file.name);
+      const path = 'books/' + filename;
+      const existing = await getFileSha(path);
+      const b64 = await fileToBase64(item.file);
+      await putFile(path, b64, 'Add/update book: ' + filename, existing.sha);
+
+      const entry = {
+        title: item.title || filename,
+        author: item.author || '',
+        category: item.category || 'عام',
+        file: filename,
+        size: item.file.size,
+        updatedAt: new Date().toISOString()
+      };
+      const idx = catalog.books.findIndex(b => b.file === filename);
+      if(idx >= 0) catalog.books[idx] = entry; else catalog.books.push(entry);
+      if(!catalog.categories.includes(entry.category)) catalog.categories.push(entry.category);
+
+      done++;
+      showStatus('publishStatus', `جارِ النشر... (${done}/${pendingFiles.length})`, true);
+    }
+    catalogSha = await saveCatalog(catalog, catalogSha, 'Update catalog via publisher');
+    showStatus('publishStatus', `تم نشر ${done} كتاب بنجاح ✅`, true);
+    pendingFiles = [];
+    document.getElementById('filePicker').value = '';
+    renderFileList();
+    loadCurrentBooks();
+  }catch(e){
+    showStatus('publishStatus', 'خطأ: ' + e.message, false);
+  }
+  btn.disabled = false;
+});
+
+/* ---------- Current books list / edit / delete ---------- */
+async function loadCurrentBooks(){
+  const wrap = document.getElementById('currentBooks');
+  wrap.innerHTML = 'جارِ التحميل...';
+  try{
+    const { catalog } = await getCatalog();
+    wrap.innerHTML = '';
+    if(!catalog.books.length){
+      wrap.innerHTML = '<div class="small">لا توجد كتب بعد.</div>';
+      return;
+    }
+    catalog.books.forEach((b) => {
+      const div = document.createElement('div');
+      div.className = 'bookCard';
+      div.innerHTML = `
+        <label>العنوان</label>
+        <input type="text" class="e-title" value="${(b.title||'').replace(/"/g,'&quot;')}">
+        <label>المؤلف</label>
+        <input type="text" class="e-author" value="${(b.author||'').replace(/"/g,'&quot;')}">
+        <label>التصنيف</label>
+        <input type="text" class="e-category" value="${(b.category||'').replace(/"/g,'&quot;')}">
+        <div class="meta">الملف: ${b.file} <span class="pill">${((b.size||0)/1024).toFixed(0)} KB</span></div>
+        <div class="row" style="margin-top:8px">
+          <button class="saveBtn">حفظ التعديل</button>
+          <button class="danger deleteBtn">حذف الكتاب</button>
+        </div>
+        <div class="status" style="margin-top:6px"></div>
+      `;
+      const statusEl = div.querySelector('.status');
+
+      div.querySelector('.saveBtn').addEventListener('click', async () => {
+        statusEl.textContent = 'جارِ الحفظ...';
+        statusEl.className = 'status';
+        try{
+          const { catalog: cat2, sha } = await getCatalog();
+          const idx = cat2.books.findIndex(x => x.file === b.file);
+          if(idx >= 0){
+            cat2.books[idx].title = div.querySelector('.e-title').value;
+            cat2.books[idx].author = div.querySelector('.e-author').value;
+            cat2.books[idx].category = div.querySelector('.e-category').value;
+            if(!cat2.categories.includes(cat2.books[idx].category)) cat2.categories.push(cat2.books[idx].category);
+          }
+          await saveCatalog(cat2, sha, 'Edit book metadata: ' + b.file);
+          statusEl.textContent = 'تم الحفظ ✅';
+          statusEl.className = 'status ok';
+        }catch(e){
+          statusEl.textContent = 'خطأ: ' + e.message;
+          statusEl.className = 'status err';
+        }
+      });
+
+      div.querySelector('.deleteBtn').addEventListener('click', async () => {
+        if(!confirm('هل أنت متأكد من حذف "' + b.title + '" نهائياً؟')) return;
+        statusEl.textContent = 'جارِ الحذف...';
+        statusEl.className = 'status';
+        try{
+          const fileInfo = await getFileSha('books/' + b.file);
+          if(fileInfo.sha){
+            await deleteFile('books/' + b.file, fileInfo.sha, 'Delete book file: ' + b.file);
+          }
+          const { catalog: cat2, sha } = await getCatalog();
+          cat2.books = cat2.books.filter(x => x.file !== b.file);
+          await saveCatalog(cat2, sha, 'Remove book from catalog: ' + b.file);
+          loadCurrentBooks();
+        }catch(e){
+          statusEl.textContent = 'خطأ: ' + e.message;
+          statusEl.className = 'status err';
+        }
+      });
+
+      wrap.appendChild(div);
+    });
+  }catch(e){
+    wrap.innerHTML = '';
+    showStatus('listStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+document.getElementById('refreshBtn').addEventListener('click', loadCurrentBooks);
+document.getElementById('saveSettingsBtn').addEventListener('click', saveSettings);
+document.getElementById('testConnBtn').addEventListener('click', async () => {
+  showStatus('settingsStatus', 'جارِ الاختبار...', true);
+  try{
+    const s = getSettings();
+    const data = await ghRequest(`/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}`, {method:'GET'});
+    showStatus('settingsStatus', 'نجح الاتصال ✅ المستودع: ' + data.full_name, true);
+  }catch(e){
+    showStatus('settingsStatus', 'فشل الاتصال: ' + e.message, false);
+  }
+});
+
+loadSettings();
+loadCurrentBooks();
+</script>
+</body>
+</html>
