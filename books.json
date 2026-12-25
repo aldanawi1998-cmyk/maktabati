@@ -25,7 +25,15 @@
       "file": "36950.epub",
       "size": 505945,
       "updatedAt": "2026-12-25T12:07:47.059Z"
+    },
+    {
+      "title": "23691",
+      "author": "",
+      "category": "عام",
+      "file": "23691.epub",
+      "size": 4381939,
+      "updatedAt": "2026-12-25T12:11:13.703Z"
     }
   ],
-  "version": 1
+  "version": 2
 }
