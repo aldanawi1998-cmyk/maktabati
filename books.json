@@ -1,7 +1,31 @@
 {
-  "categories": ["تفسير", "فقه", "عقيدة"],
+  "categories": [
+    "تفسير",
+    "فقه",
+    "عقيدة",
+    "عام"
+  ],
   "books": [
-    {"title": "كتاب 1", "author": "مؤلف", "category": "فقه", "file": "k1.epub"},
-    {"title": "كتاب 2", "author": "مؤلف", "category": "تفسير", "file": "k2.epub"}
-  ]
+    {
+      "title": "كتاب 1",
+      "author": "مؤلف",
+      "category": "فقه",
+      "file": "k1.epub"
+    },
+    {
+      "title": "كتاب 2",
+      "author": "مؤلف",
+      "category": "تفسير",
+      "file": "k2.epub"
+    },
+    {
+      "title": "36950",
+      "author": "",
+      "category": "عام",
+      "file": "36950.epub",
+      "size": 505945,
+      "updatedAt": "2026-12-25T12:07:47.059Z"
+    }
+  ],
+  "version": 1
 }
