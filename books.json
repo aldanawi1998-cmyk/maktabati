@@ -5,11 +5,11 @@
       "children": []
     },
     {
-      "name": "فقه",
+      "name": "علم الكلام",
       "children": []
     },
     {
-      "name": "علم الكلام",
+      "name": "فقه",
       "children": []
     },
     {
@@ -177,5 +177,5 @@
       "updatedAt": "2026-12-26T06:19:24.350Z"
     }
   ],
-  "version": 13
+  "version": 14
 }
