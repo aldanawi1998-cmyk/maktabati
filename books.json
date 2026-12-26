@@ -11,12 +11,6 @@
   ],
   "books": [
     {
-      "title": "كتاب 2",
-      "author": "مؤلف",
-      "category": "تفسير",
-      "file": "k2.epub"
-    },
-    {
       "title": "23691",
       "author": "",
       "category": "عام",
@@ -153,5 +147,5 @@
       "updatedAt": "2026-12-25T13:44:28.704Z"
     }
   ],
-  "version": 20
+  "version": 21
 }
