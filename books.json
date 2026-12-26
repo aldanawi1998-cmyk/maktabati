@@ -9,6 +9,10 @@
     {
       "name": "عام",
       "children": []
+    },
+    {
+      "name": "الحديث",
+      "children": []
     }
   ],
   "books": [
@@ -133,5 +137,5 @@
       "updatedAt": "2026-12-25T13:41:42.773Z"
     }
   ],
-  "version": 25
+  "version": 26
 }
