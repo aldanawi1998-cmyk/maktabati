@@ -19,12 +19,6 @@
   ],
   "books": [
     {
-      "title": "كتاب 1",
-      "author": "مؤلف",
-      "category": "فقه",
-      "file": "k1.epub"
-    },
-    {
       "title": "كتاب 2",
       "author": "مؤلف",
       "category": "تفسير",
@@ -183,5 +177,5 @@
       "updatedAt": "2026-12-26T06:19:24.350Z"
     }
   ],
-  "version": 11
+  "version": 12
 }
