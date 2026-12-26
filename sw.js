@@ -1,43 +1,37 @@
-const CACHE_NAME = 'maktabati-cache-v1';
+// نسخة مبسطة وآمنة من الملف: تجلب الأحدث من الإنترنت أولًا دائمًا، ولا تستخدم
+// النسخة المحفوظة إلا إذا تعذّر الاتصال (ليبقى التطبيق يعمل بلا إنترنت).
+// هذا يمنع تكرار مشكلة "رفعت التحديث ولم يظهر" التي كانت تحدث مع النسخة القديمة
+// (كانت تعرض المحفوظ أولًا دائمًا حتى لو كان هناك تحديث جديد على الموقع).
+// هذا الملف لا يمسّ مكتبتك المحفوظة محليًا (كتبك) إطلاقًا — تلك مخزَّنة في IndexedDB
+// وهي نظام تخزين مختلف تمامًا عمّا يديره هذا الملف.
+const CACHE_NAME = 'maktabati-cache-v3';
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(['./', './index.html']);
-    })
-  );
+self.addEventListener('install', function (event) {
   self.skipWaiting();
 });
 
-self.addEventListener('activate', (event) => {
+self.addEventListener('activate', function (event) {
   event.waitUntil(
-    caches.keys().then((names) => {
+    caches.keys().then(function (names) {
       return Promise.all(
-        names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))
+        names.filter(function (n) { return n !== CACHE_NAME; })
+             .map(function (n) { return caches.delete(n); })
       );
-    })
+    }).then(function () { return self.clients.claim(); })
   );
-  self.clients.claim();
 });
 
-self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-
-  // لا تخزن طلبات الذكاء الاصطناعي (لازم تبقى حية دايماً)
+self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
-
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const fetchPromise = fetch(event.request)
-        .then((response) => {
-          if (response && response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || fetchPromise;
+    fetch(event.request).then(function (response) {
+      var copy = response.clone();
+      caches.open(CACHE_NAME).then(function (cache) {
+        cache.put(event.request, copy);
+      }).catch(function () {});
+      return response;
+    }).catch(function () {
+      return caches.match(event.request);
     })
   );
 });
