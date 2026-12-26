@@ -9,10 +9,6 @@
       "children": []
     },
     {
-      "name": "فقه",
-      "children": []
-    },
-    {
       "name": "عام",
       "children": []
     }
@@ -177,5 +173,5 @@
       "updatedAt": "2026-12-26T06:19:24.350Z"
     }
   ],
-  "version": 14
+  "version": 15
 }
