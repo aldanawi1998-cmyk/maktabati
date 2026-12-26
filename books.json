@@ -37,6 +37,10 @@
     {
       "name": "المنطق",
       "children": []
+    },
+    {
+      "name": "الحكمة",
+      "children": []
     }
   ],
   "books": [
@@ -161,5 +165,5 @@
       "updatedAt": "2026-12-25T13:41:42.773Z"
     }
   ],
-  "version": 38
+  "version": 39
 }
