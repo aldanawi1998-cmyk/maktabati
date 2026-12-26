@@ -7,10 +7,6 @@
     {
       "name": "عام",
       "children": []
-    },
-    {
-      "name": "علم الكلام",
-      "children": []
     }
   ],
   "books": [
@@ -165,5 +161,5 @@
       "updatedAt": "2026-12-25T13:44:28.704Z"
     }
   ],
-  "version": 17
+  "version": 18
 }
