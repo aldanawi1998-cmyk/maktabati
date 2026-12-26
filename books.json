@@ -87,14 +87,6 @@
       "updatedAt": "2026-12-25T12:12:55.991Z"
     },
     {
-      "title": "7038",
-      "author": "",
-      "category": "عام",
-      "file": "7038.epub",
-      "size": 2267518,
-      "updatedAt": "2026-12-25T12:13:08.071Z"
-    },
-    {
       "title": "7312",
       "author": "",
       "category": "عام",
@@ -511,5 +503,5 @@
       "updatedAt": "2026-12-26T10:42:55.971Z"
     }
   ],
-  "version": 50
+  "version": 51
 }
