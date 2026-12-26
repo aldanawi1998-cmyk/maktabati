@@ -5,11 +5,11 @@
       "children": []
     },
     {
-      "name": "علم الكلام",
+      "name": "عام",
       "children": []
     },
     {
-      "name": "عام",
+      "name": "علم الكلام",
       "children": []
     }
   ],
@@ -173,5 +173,5 @@
       "updatedAt": "2026-12-26T06:19:24.350Z"
     }
   ],
-  "version": 15
+  "version": 16
 }
