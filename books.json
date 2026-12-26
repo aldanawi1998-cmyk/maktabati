@@ -2,7 +2,9 @@
   "categories": [
     {
       "name": "تفسير",
-      "children": []
+      "children": [
+        "التفاسير"
+      ]
     },
     {
       "name": "عام",
@@ -131,5 +133,5 @@
       "updatedAt": "2026-12-25T13:41:42.773Z"
     }
   ],
-  "version": 24
+  "version": 25
 }
