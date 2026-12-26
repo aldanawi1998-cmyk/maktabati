@@ -16,6 +16,10 @@
     {
       "name": "عام",
       "children": []
+    },
+    {
+      "name": "العقائد",
+      "children": []
     }
   ],
   "books": [
@@ -140,5 +144,5 @@
       "updatedAt": "2026-12-25T13:41:42.773Z"
     }
   ],
-  "version": 30
+  "version": 31
 }
