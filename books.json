@@ -1,11 +1,11 @@
 {
   "categories": [
     {
-      "name": "عام",
+      "name": "تفسير",
       "children": []
     },
     {
-      "name": "تفسير",
+      "name": "عام",
       "children": []
     }
   ],
@@ -139,5 +139,5 @@
       "updatedAt": "2026-12-25T13:41:42.773Z"
     }
   ],
-  "version": 22
+  "version": 23
 }
