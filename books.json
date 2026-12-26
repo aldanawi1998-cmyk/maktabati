@@ -13,12 +13,6 @@
       "file": "k1.epub"
     },
     {
-      "title": "كتاب 2",
-      "author": "مؤلف",
-      "category": "تفسير",
-      "file": "k2.epub"
-    },
-    {
       "title": "36950",
       "author": "",
       "category": "عام",
@@ -163,5 +157,5 @@
       "updatedAt": "2026-12-25T13:44:28.704Z"
     }
   ],
-  "version": 7
+  "version": 8
 }
