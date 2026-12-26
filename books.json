@@ -17,14 +17,6 @@
       "file": "k2.epub"
     },
     {
-      "title": "36950",
-      "author": "",
-      "category": "عام",
-      "file": "36950.epub",
-      "size": 505945,
-      "updatedAt": "2026-12-25T12:12:45.576Z"
-    },
-    {
       "title": "23691",
       "author": "",
       "category": "عام",
@@ -161,5 +153,5 @@
       "updatedAt": "2026-12-25T13:44:28.704Z"
     }
   ],
-  "version": 19
+  "version": 20
 }
