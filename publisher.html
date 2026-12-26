@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>إدارة مكتبتي</title>
+<style>
+  :root{
+    --bg:#f5ecc4; --card:#efe3b8; --ink:#4a3410; --accent:#8b6528; --accentD:#6e4f1d;
+    --border:#d8c48f; --danger:#a33;
+  }
+  *{box-sizing:border-box}
+  body{font-family:Tahoma,Arial,sans-serif;background:var(--bg);color:var(--ink);margin:0;padding:0 14px 16px;direction:rtl}
+  #pageHeader{background:var(--accent);color:#f5ecc4;margin:0 -14px 16px;padding:16px 14px;font-size:19px;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+  h1{display:none}
+  h2{font-size:16px;color:var(--accentD);margin:22px 0 10px;border-bottom:2px solid var(--border);padding-bottom:6px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
+  label{display:block;font-size:13px;margin-bottom:4px;color:var(--accentD)}
+  input[type=text],input[type=password],select{
+    width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;
+    font-size:14px;margin-bottom:10px;background:#f6ecc9;color:var(--ink)
+  }
+  input[type=text]:focus,input[type=password]:focus,select:focus{
+    background:#fbf3d9;outline:none;border-color:var(--accent)
+  }
+  input[type=file]{margin-bottom:10px;width:100%}
+  button{
+    background:var(--accent);color:#fff;border:none;border-radius:8px;
+    padding:10px 16px;font-size:14px;cursor:pointer
+  }
+  button.secondary{background:#f6ecc9;color:var(--accent);border:1px solid var(--accent)}
+  button.danger{background:var(--danger)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .bookCard{border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:10px;background:#fff6df}
+  .bookCard .meta{font-size:12px;color:#8b6528;margin-top:4px}
+  .status{font-size:13px;margin-top:8px;white-space:pre-wrap}
+  .status.ok{color:#2a7a2a}
+  .status.err{color:#a33}
+  .pill{display:inline-block;background:var(--border);color:var(--accentD);
+    border-radius:12px;padding:2px 10px;font-size:11px;margin-inline-start:6px}
+  .fileItem{border-top:1px dashed var(--border);padding-top:10px;margin-top:10px}
+  .fileItem:first-child{border-top:none;margin-top:0;padding-top:0}
+  .closeX{float:left;background:none;border:none;color:var(--danger);font-size:16px;cursor:pointer;padding:0}
+  .hidden{display:none}
+  .small{font-size:12px;color:#8b6528}
+</style>
+</head>
+<body>
+
+<div id="pageHeader">📚 إدارة مكتبتي — صفحة خاصة بالمالك</div>
+
+<div class="card" id="settingsCard">
+  <h2 style="margin-top:0">الإعدادات (مرة واحدة فقط)</h2>
+  <label>اسم مالك المستودع (Owner)</label>
+  <input type="text" id="ghOwner" placeholder="aldanawi1998-cmyk">
+  <label>اسم المستودع (Repo)</label>
+  <input type="text" id="ghRepo" placeholder="maktabati">
+  <label>الفرع (Branch)</label>
+  <input type="text" id="ghBranch" placeholder="main">
+  <label>مفتاح GitHub الشخصي (Personal Access Token)</label>
+  <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx">
+  <div class="small">يُحفظ هذا المفتاح فقط داخل متصفحك أنت (لا يُرسل لأي مكان آخر). لا تشارك هذه الصفحة أو المفتاح مع أحد.</div>
+  <div class="row" style="margin-top:10px">
+    <button id="saveSettingsBtn">حفظ الإعدادات</button>
+    <button class="secondary" id="testConnBtn">اختبار الاتصال</button>
+  </div>
+  <div class="status" id="settingsStatus"></div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">➕ إضافة كتب جديدة</h2>
+  <label>اختر ملف أو عدة ملفات (EPUB أو BOK)</label>
+  <input type="file" id="filePicker" accept=".epub,.bok" multiple>
+  <div id="fileList"></div>
+  <div class="row" style="margin-top:10px">
+    <button id="publishBtn" disabled>نشر الكل</button>
+  </div>
+  <div class="status" id="publishStatus"></div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">🗂️ إدارة الأقسام (هذا الترتيب هو ما يظهر في التطبيق من أعلى لأسفل)</h2>
+  <div class="small" style="margin-bottom:8px">اضغط "➕ فرعي" بجانب أي قسم رئيسي لإنشاء قسم فرعي داخله (مثل: القرآن ← التفاسير).</div>
+  <div id="catList"></div>
+  <div class="row" style="margin-top:10px;align-items:center">
+    <input type="text" id="newCatName" placeholder="اسم قسم رئيسي جديد" style="flex:1;min-width:140px;margin-bottom:0">
+    <button id="addCatBtn">إضافة قسم رئيسي</button>
+  </div>
+  <div class="status" id="catStatus"></div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">📖 الكتب الحالية في المكتبة</h2>
+  <div class="small" style="margin-bottom:8px">اضغط على اسم القسم لفتحه، ثم على عنوان الكتاب لعرض بياناته وتعديله.</div>
+  <button class="secondary" id="refreshBtn">تحديث القائمة</button>
+  <div id="currentBooks" style="margin-top:12px"></div>
+  <div class="status" id="listStatus"></div>
+</div>
+
+<script>
+const GH_API = 'https://api.github.com';
+
+function getSettings(){
+  return {
+    owner: document.getElementById('ghOwner').value.trim(),
+    repo: document.getElementById('ghRepo').value.trim(),
+    branch: document.getElementById('ghBranch').value.trim() || 'main',
+    token: document.getElementById('ghToken').value.trim()
+  };
+}
+
+function loadSettings(){
+  try{
+    const s = JSON.parse(localStorage.getItem('maktabati_publisher_settings') || '{}');
+    document.getElementById('ghOwner').value = s.owner || 'aldanawi1998-cmyk';
+    document.getElementById('ghRepo').value = s.repo || 'maktabati';
+    document.getElementById('ghBranch').value = s.branch || 'main';
+    document.getElementById('ghToken').value = s.token || '';
+  }catch(e){}
+}
+
+function saveSettings(){
+  const s = getSettings();
+  localStorage.setItem('maktabati_publisher_settings', JSON.stringify(s));
+  showStatus('settingsStatus', 'تم الحفظ بنجاح.', true);
+}
+
+function showStatus(id, msg, ok){
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = 'status ' + (ok ? 'ok' : 'err');
+}
+
+async function ghRequest(path, options){
+  const s = getSettings();
+  const res = await fetch(GH_API + path, {
+    ...options,
+    headers: {
+      'Accept': 'application/vnd.github+json',
+      'Authorization': 'Bearer ' + s.token,
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(options && options.headers || {})
+    }
+  });
+  const text = await res.text();
+  let data;
+  try{ data = text ? JSON.parse(text) : {}; }catch(e){ data = {message:text}; }
+  if(!res.ok){
+    throw new Error('GitHub API ' + res.status + ': ' + (data.message || 'فشل الطلب'));
+  }
+  return data;
+}
+
+function repoContentsPath(path){
+  const s = getSettings();
+  return `/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+async function getFileSha(path){
+  try{
+    const s = getSettings();
+    const data = await ghRequest(repoContentsPath(path) + '?ref=' + encodeURIComponent(s.branch), {method:'GET'});
+    return {sha: data.sha, content: data.content};
+  }catch(e){
+    if(String(e.message).includes('404')) return {sha:null, content:null};
+    throw e;
+  }
+}
+
+async function putFile(path, base64Content, message, sha){
+  const s = getSettings();
+  const body = { message, content: base64Content, branch: s.branch };
+  if(sha) body.sha = sha;
+  return ghRequest(repoContentsPath(path), {
+    method:'PUT',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body)
+  });
+}
+
+async function deleteFile(path, sha, message){
+  const s = getSettings();
+  return ghRequest(repoContentsPath(path), {
+    method:'DELETE',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ message, sha, branch: s.branch })
+  });
+}
+
+function b64FromUtf8(str){
+  return btoa(unescape(encodeURIComponent(str)));
+}
+function utf8FromB64(b64){
+  return decodeURIComponent(escape(atob(b64)));
+}
+
+function fileToBase64(file){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      const b64 = result.split(',')[1];
+      resolve(b64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function getCatalog(){
+  const info = await getFileSha('books.json');
+  if(!info.content){
+    return { catalog: {version:1, categories:[], books:[]}, sha:null };
+  }
+  const json = JSON.parse(utf8FromB64(info.content.replace(/\n/g,'')));
+  if(Array.isArray(json)){
+    return { catalog: {version:1, categories:[], books: json}, sha: info.sha };
+  }
+  return { catalog: json, sha: info.sha };
+}
+
+async function saveCatalog(catalog, sha, message){
+  catalog.version = Number(catalog.version || 0) + 1;
+  const b64 = b64FromUtf8(JSON.stringify(catalog, null, 2));
+  const result = await putFile('books.json', b64, message, sha);
+  return result.content.sha;
+}
+
+/* يقرأ الفهرس، يطبّق تعديلك عليه، ثم يحفظ — وإن تغيّر books.json في هذه اللحظة من مكان آخر
+   (خطأ 409) يعيد القراءة ويطبّق تعديلك من جديد تلقائيًا، بدل أن تظهر لك رسالة خطأ فقط. */
+async function updateCatalog(mutate, message){
+  let lastErr;
+  for(let attempt = 0; attempt < 4; attempt++){
+    const { catalog, sha } = await getCatalog();
+    mutate(catalog);
+    try{
+      await saveCatalog(catalog, sha, message);
+      return catalog;
+    }catch(e){
+      lastErr = e;
+      if(String(e.message).includes('409')) continue; // تعارض عابر: أعد المحاولة بقراءة جديدة
+      throw e;
+    }
+  }
+  throw lastErr;
+}
+
+function safeFilename(name){
+  return String(name || 'book')
+    .normalize('NFC')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')
+    .replace(/\s+/g,'_')
+    .slice(0,150) || 'book';
+}
+
+/* Always unique, even if two picked files share the same original name
+   (this was the cause of books silently overwriting each other). */
+function uniqueFilename(originalName){
+  const m = /\.([a-zA-Z0-9]+)$/.exec(originalName || '');
+  const ext = m ? m[1].toLowerCase() : 'epub';
+  const base = safeFilename((originalName || 'book').replace(/\.[a-zA-Z0-9]+$/, ''));
+  const stamp = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${stamp}-${rand}-${base}.${ext}`;
+}
+
+/* ---------- Git Data API (blobs/trees/commits): no 1MB size limit,
+   and lets a whole batch of books + the catalog be written in ONE
+   atomic commit, so "6 published" can never collapse into 2. ---------- */
+function repoBase(){
+  const s = getSettings();
+  return `/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}`;
+}
+
+async function getBranchRef(){
+  const s = getSettings();
+  return ghRequest(repoBase() + '/git/ref/' + encodeURIComponent('heads/' + s.branch), {method:'GET'});
+}
+
+async function getCommitObj(commitSha){
+  return ghRequest(repoBase() + '/git/commits/' + commitSha, {method:'GET'});
+}
+
+async function createBlob(base64Content){
+  return ghRequest(repoBase() + '/git/blobs', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({content: base64Content, encoding: 'base64'})
+  });
+}
+
+async function createTree(baseTreeSha, treeEntries){
+  return ghRequest(repoBase() + '/git/trees', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({base_tree: baseTreeSha, tree: treeEntries})
+  });
+}
+
+async function createCommitObj(message, treeSha, parentSha){
+  return ghRequest(repoBase() + '/git/commits', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({message, tree: treeSha, parents: [parentSha]})
+  });
+}
+
+async function updateBranchRef(commitSha){
+  const s = getSettings();
+  return ghRequest(repoBase() + '/git/refs/' + encodeURIComponent('heads/' + s.branch), {
+    method:'PATCH',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({sha: commitSha})
+  });
+}
+
+/* ---------- File picker / batch publish ---------- */
+let pendingFiles = [];
+
+document.getElementById('filePicker').addEventListener('change', (e) => {
+  pendingFiles = Array.from(e.target.files).map(f => ({
+    file: f,
+    title: f.name.replace(/\.(epub|bok)$/i,''),
+    author: '',
+    category: 'عام'
+  }));
+  renderFileList();
+});
+
+/* ---------- Category picker: existing (leaf) categories as a dropdown + "new category" option ---------- */
+let knownCategories = [{value:'عام', label:'عام'}];
+function rememberCategories(catalog){
+  const leaves = leafCategories(catalog);
+  knownCategories = leaves.length ? leaves : [{value:'عام', label:'عام'}];
+}
+function categoryPickerHTML(selected, cls){
+  const sel = selected || 'عام';
+  const inList = knownCategories.some(c => c.value === sel);
+  const opts = knownCategories.map(c =>
+    `<option value="${c.value.replace(/"/g,'&quot;')}"${c.value===sel?' selected':''}>${c.label}</option>`
+  ).join('');
+  const customOpt = inList ? '' : `<option value="${sel.replace(/"/g,'&quot;')}" selected>${sel}</option>`;
+  return `
+    <select class="${cls}-select">${opts}${customOpt}<option value="__new__">➕ تصنيف جديد (قسم رئيسي)...</option></select>
+    <input type="text" class="${cls}-new hidden" placeholder="اكتب اسم التصنيف الجديد">
+  `;
+}
+function wireCategoryPicker(container, cls, onChange){
+  const selectEl = container.querySelector('.' + cls + '-select');
+  const newEl = container.querySelector('.' + cls + '-new');
+  function sync(){
+    const isNew = selectEl.value === '__new__';
+    newEl.classList.toggle('hidden', !isNew);
+    if(!isNew) onChange(selectEl.value);
+    else onChange(newEl.value || 'عام');
+  }
+  selectEl.addEventListener('change', sync);
+  newEl.addEventListener('input', () => onChange(newEl.value || 'عام'));
+}
+function readCategoryPicker(container, cls){
+  const selectEl = container.querySelector('.' + cls + '-select');
+  const newEl = container.querySelector('.' + cls + '-new');
+  return selectEl.value === '__new__' ? (newEl.value || 'عام').trim() : selectEl.value;
+}
+
+function renderFileList(){
+  const wrap = document.getElementById('fileList');
+  wrap.innerHTML = '';
+  pendingFiles.forEach((item, idx) => {
+    const div = document.createElement('div');
+    div.className = 'fileItem';
+    div.innerHTML = `
+      <button class="closeX" title="إزالة">✕</button>
+      <label>اسم الملف: <span class="small">${item.file.name}</span></label>
+      <label>العنوان</label>
+      <input type="text" class="f-title" value="${item.title.replace(/"/g,'&quot;')}">
+      <label>المؤلف</label>
+      <input type="text" class="f-author" value="${item.author}">
+      <label>التصنيف</label>
+      ${categoryPickerHTML(item.category, 'f-category')}
+    `;
+    div.querySelector('.closeX').addEventListener('click', () => {
+      pendingFiles.splice(idx,1);
+      renderFileList();
+    });
+    div.querySelector('.f-title').addEventListener('input', e => item.title = e.target.value);
+    div.querySelector('.f-author').addEventListener('input', e => item.author = e.target.value);
+    wireCategoryPicker(div, 'f-category', (val) => { item.category = val; });
+    wrap.appendChild(div);
+  });
+  document.getElementById('publishBtn').disabled = pendingFiles.length === 0;
+}
+
+document.getElementById('publishBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('publishBtn');
+  btn.disabled = true;
+  try{
+    showStatus('publishStatus', 'جارِ تجهيز الكتب...', true);
+
+    // 1) current branch tip + its tree (base for our new commit)
+    const ref = await getBranchRef();
+    const parentCommitSha = ref.object.sha;
+    const parentCommit = await getCommitObj(parentCommitSha);
+    const baseTreeSha = parentCommit.tree.sha;
+
+    // 2) current catalog (read via Contents API — it's small text, always fine)
+    let { catalog } = await getCatalog();
+
+    // 3) upload each book as a blob (no 1MB limit here) + build tree entries
+    const treeEntries = [];
+    let done = 0;
+    for(const item of pendingFiles){
+      showStatus('publishStatus', `جارِ رفع الملفات... (${done+1}/${pendingFiles.length})`, true);
+      const filename = uniqueFilename(item.file.name); // always unique, never overwrites another book
+      const b64 = await fileToBase64(item.file);
+      const blob = await createBlob(b64);
+      treeEntries.push({ path: 'books/' + filename, mode: '100644', type: 'blob', sha: blob.sha });
+
+      const entry = {
+        title: item.title || filename,
+        author: item.author || '',
+        category: item.category || 'عام',
+        file: filename,
+        size: item.file.size,
+        updatedAt: new Date().toISOString()
+      };
+      catalog.books.push(entry);
+      {
+        const tree = categoryTree(catalog);
+        if(!tree.some(p => p.name === entry.category || p.children.includes(entry.category))){
+          tree.push({ name: entry.category, children: [] });
+        }
+        catalog.categories = tree;
+      }
+      done++;
+    }
+
+    // 4) include the updated catalog in the SAME tree/commit (atomic — all or nothing)
+    catalog.version = Number(catalog.version || 0) + 1;
+    treeEntries.push({ path: 'books.json', mode: '100644', type: 'blob', content: JSON.stringify(catalog, null, 2) });
+
+    showStatus('publishStatus', 'جارِ حفظ الفهرس...', true);
+    const newTree = await createTree(baseTreeSha, treeEntries);
+    const newCommit = await createCommitObj(
+      `Publish ${done} book(s) via admin page`, newTree.sha, parentCommitSha
+    );
+    await updateBranchRef(newCommit.sha);
+
+    showStatus('publishStatus', `تم نشر ${done} كتاب بنجاح ✅ (في عملية واحدة)`, true);
+    pendingFiles = [];
+    document.getElementById('filePicker').value = '';
+    renderFileList();
+    loadCurrentBooks();
+  }catch(e){
+    showStatus('publishStatus', 'خطأ: ' + e.message, false);
+  }
+  btn.disabled = false;
+});
+
+function rawUrl(filename){
+  const s = getSettings();
+  return `https://raw.githubusercontent.com/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}/${encodeURIComponent(s.branch)}/books/${filename.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+/* ---------- Categories: now a tree (قسم رئيسي قد يحوي أقساماً فرعية) ---------- */
+/* شكل التخزين في books.json → categories: مزيج من نصوص بسيطة (قسم قديم بلا أبناء)
+   وكائنات {name, children:[...]} (قسم له أقسام فرعية). */
+function normalizeCategoryTree(raw){
+  const out = [];
+  (raw || []).forEach(c => {
+    if(typeof c === 'string') out.push({ name: c, children: [] });
+    else if(c && c.name) out.push({ name: c.name, children: Array.isArray(c.children) ? c.children.slice() : [] });
+  });
+  return out;
+}
+
+/* الشجرة الكاملة، مع إضافة أي تصنيف مستخدم في كتاب ولم يُعرَّف بعد كقسم مستقل */
+function categoryTree(catalog){
+  const tree = normalizeCategoryTree(catalog.categories);
+  const known = new Set();
+  tree.forEach(p => { known.add(p.name); p.children.forEach(ch => known.add(ch)); });
+  (catalog.books || []).forEach(b => {
+    const c = b.category || 'عام';
+    if(!known.has(c)){ tree.push({ name: c, children: [] }); known.add(c); }
+  });
+  return tree;
+}
+
+/* الأسماء القابلة للاختيار فعليًا لكتاب (أوراق الشجرة فقط): قسم رئيسي بلا أبناء، أو قسم فرعي */
+function leafCategories(catalog){
+  const leaves = [];
+  categoryTree(catalog).forEach(p => {
+    if(p.children.length){
+      p.children.forEach(ch => leaves.push({ value: ch, label: p.name + ' ← ' + ch }));
+    } else {
+      leaves.push({ value: p.name, label: p.name });
+    }
+  });
+  return leaves;
+}
+
+async function loadCategories(){
+  const wrap = document.getElementById('catList');
+  wrap.innerHTML = 'جارِ التحميل...';
+  try{
+    const { catalog } = await getCatalog();
+    rememberCategories(catalog);
+    const tree = categoryTree(catalog);
+    wrap.innerHTML = '';
+    if(!tree.length){ wrap.innerHTML = '<div class="small">لا توجد أقسام بعد.</div>'; return; }
+    tree.forEach((p, pi) => {
+      const leaves = p.children.length ? p.children : [p.name];
+      const count = catalog.books.filter(b => leaves.includes(b.category || 'عام')).length;
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.cssText = 'align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)';
+      row.innerHTML = `
+        <span style="flex:1;font-weight:bold">${p.name} <span class="pill">${count}</span></span>
+        <button class="secondary upBtn" ${pi===0?'disabled':''}>⬆</button>
+        <button class="secondary downBtn" ${pi===tree.length-1?'disabled':''}>⬇</button>
+        <button class="secondary addSubBtn">➕ فرعي</button>
+        <button class="danger delCatBtn">حذف</button>
+      `;
+      row.querySelector('.upBtn').addEventListener('click', () => moveCategory(p.name, -1));
+      row.querySelector('.downBtn').addEventListener('click', () => moveCategory(p.name, 1));
+      row.querySelector('.addSubBtn').addEventListener('click', () => addSubCategory(p.name));
+      row.querySelector('.delCatBtn').addEventListener('click', () => deleteCategory(p.name, count, p.children.length));
+      wrap.appendChild(row);
+
+      p.children.forEach((childName, ci) => {
+        const childCount = catalog.books.filter(b => (b.category || 'عام') === childName).length;
+        const crow = document.createElement('div');
+        crow.className = 'row';
+        crow.style.cssText = 'align-items:center;justify-content:space-between;padding:8px 0 8px 22px;border-bottom:1px dashed var(--border)';
+        crow.innerHTML = `
+          <span style="flex:1">↳ ${childName} <span class="pill">${childCount}</span></span>
+          <button class="secondary upSubBtn" ${ci===0?'disabled':''}>⬆</button>
+          <button class="secondary downSubBtn" ${ci===p.children.length-1?'disabled':''}>⬇</button>
+          <button class="danger delSubBtn">حذف</button>
+        `;
+        crow.querySelector('.upSubBtn').addEventListener('click', () => moveSubCategory(p.name, childName, -1));
+        crow.querySelector('.downSubBtn').addEventListener('click', () => moveSubCategory(p.name, childName, 1));
+        crow.querySelector('.delSubBtn').addEventListener('click', () => deleteSubCategory(p.name, childName, childCount));
+        wrap.appendChild(crow);
+      });
+    });
+  }catch(e){
+    wrap.innerHTML = '';
+    showStatus('catStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+async function moveCategory(name, dir){
+  try{
+    await updateCatalog(catalog => {
+      const tree = categoryTree(catalog);
+      const i = tree.findIndex(p => p.name === name), j = i + dir;
+      if(i < 0 || j < 0 || j >= tree.length) return;
+      [tree[i], tree[j]] = [tree[j], tree[i]];
+      catalog.categories = tree;
+    }, 'Reorder categories');
+    loadCategories();
+    loadCurrentBooks();
+  }catch(e){
+    showStatus('catStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+async function deleteCategory(name, count, childCount){
+  if(childCount > 0){
+    showStatus('catStatus', `لا يمكن حذف "${name}" لأن فيه أقسامًا فرعية. احذف الأقسام الفرعية منه أولاً.`, false);
+    return;
+  }
+  if(count > 0){
+    showStatus('catStatus', `لا يمكن حذف "${name}" لأنه يحتوي ${count} كتاب. انقل كتبه لقسم آخر أولاً (من تعديل كل كتاب أدناه).`, false);
+    return;
+  }
+  if(!confirm('حذف قسم "' + name + '"؟')) return;
+  try{
+    await updateCatalog(catalog => {
+      catalog.categories = categoryTree(catalog).filter(p => p.name !== name);
+    }, 'Delete category: ' + name);
+    showStatus('catStatus', 'تم الحذف ✅', true);
+    loadCategories();
+  }catch(e){
+    showStatus('catStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+async function addSubCategory(parentName){
+  const name = (window.prompt('اسم القسم الفرعي الجديد داخل "' + parentName + '":') || '').trim();
+  if(!name) return;
+  try{
+    let msg = '';
+    await updateCatalog(catalog => {
+      const tree = categoryTree(catalog);
+      const p = tree.find(x => x.name === parentName);
+      if(!p) return;
+      const allNames = new Set();
+      tree.forEach(x => { allNames.add(x.name); x.children.forEach(c => allNames.add(c)); });
+      if(allNames.has(name)){ msg = 'هذا الاسم مستخدم بالفعل.'; return; }
+      p.children.push(name);
+      catalog.categories = tree;
+    }, 'Add subcategory: ' + name + ' under ' + parentName);
+    if(msg){ showStatus('catStatus', msg, false); return; }
+    showStatus('catStatus', 'تمت الإضافة ✅', true);
+    loadCategories();
+  }catch(e){
+    showStatus('catStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+async function moveSubCategory(parentName, childName, dir){
+  try{
+    await updateCatalog(catalog => {
+      const tree = categoryTree(catalog);
+      const p = tree.find(x => x.name === parentName);
+      if(!p) return;
+      const i = p.children.indexOf(childName), j = i + dir;
+      if(i < 0 || j < 0 || j >= p.children.length) return;
+      [p.children[i], p.children[j]] = [p.children[j], p.children[i]];
+      catalog.categories = tree;
+    }, 'Reorder subcategory: ' + childName);
+    loadCategories();
+    loadCurrentBooks();
+  }catch(e){
+    showStatus('catStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+async function deleteSubCategory(parentName, childName, count){
+  if(count > 0){
+    showStatus('catStatus', `لا يمكن حذف "${childName}" لأنه يحتوي ${count} كتاب. انقل كتبه أولاً.`, false);
+    return;
+  }
+  if(!confirm('حذف القسم الفرعي "' + childName + '"؟')) return;
+  try{
+    await updateCatalog(catalog => {
+      const tree = categoryTree(catalog);
+      const p = tree.find(x => x.name === parentName);
+      if(p) p.children = p.children.filter(c => c !== childName);
+      catalog.categories = tree;
+    }, 'Delete subcategory: ' + childName);
+    showStatus('catStatus', 'تم الحذف ✅', true);
+    loadCategories();
+  }catch(e){
+    showStatus('catStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+document.getElementById('addCatBtn').addEventListener('click', async () => {
+  const input = document.getElementById('newCatName');
+  const name = input.value.trim();
+  if(!name) return;
+  try{
+    let duplicate = false;
+    await updateCatalog(catalog => {
+      const tree = categoryTree(catalog);
+      const exists = tree.some(p => p.name === name || p.children.includes(name));
+      if(exists){ duplicate = true; return; }
+      tree.push({ name, children: [] });
+      catalog.categories = tree;
+    }, 'Add category: ' + name);
+    if(duplicate){ showStatus('catStatus', 'هذا الاسم موجود بالفعل.', false); return; }
+    input.value = '';
+    showStatus('catStatus', 'تمت الإضافة ✅', true);
+    loadCategories();
+  }catch(e){
+    showStatus('catStatus', 'خطأ: ' + e.message, false);
+  }
+});
+
+/* ---------- Current books: تصفّح على 3 مستويات (اسم القسم ← عناوين الكتب ← بيانات الكتاب) ---------- */
+let booksCatOpen = {};   // اسم القسم الرئيسي -> مفتوح؟
+let booksSubOpen = {};   // "الأب||الابن" -> مفتوح؟
+let booksItemOpen = {};  // اسم ملف الكتاب -> يظهر نموذج التعديل الكامل؟
+
+function booksWithCategory(catalog, name){
+  return catalog.books
+    .map((b, i) => ({ b, i }))
+    .filter(x => (x.b.category || 'عام') === name);
+}
+
+async function loadCurrentBooks(){
+  const wrap = document.getElementById('currentBooks');
+  wrap.innerHTML = 'جارِ التحميل...';
+  try{
+    const { catalog } = await getCatalog();
+    rememberCategories(catalog);
+    wrap.innerHTML = '';
+    if(!catalog.books.length){
+      wrap.innerHTML = '<div class="small">لا توجد كتب بعد.</div>';
+      return;
+    }
+    const tree = categoryTree(catalog);
+    tree.forEach(p => wrap.appendChild(renderCatNode(catalog, p)));
+  }catch(e){
+    wrap.innerHTML = '';
+    showStatus('listStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+/* المستوى 1: اسم القسم فقط، مطوي افتراضيًا */
+function renderCatNode(catalog, p){
+  const leaves = p.children.length ? p.children : [p.name];
+  const count = catalog.books.filter(b => leaves.includes(b.category || 'عام')).length;
+  const open = !!booksCatOpen[p.name];
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.style.cssText = 'padding:0;margin-bottom:10px;overflow:hidden';
+  card.innerHTML = `
+    <div class="catHead" style="padding:12px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;background:var(--card)">
+      <b>🗂️ ${p.name}</b><span class="pill">${count}</span>
+    </div>
+    <div class="catBody" style="padding:8px 10px"></div>
+  `;
+  card.querySelector('.catHead').addEventListener('click', () => {
+    booksCatOpen[p.name] = !booksCatOpen[p.name];
+    loadCurrentBooks();
+  });
+  if(open){
+    const body = card.querySelector('.catBody');
+    if(p.children.length){
+      // المستوى 2 (حالة وجود أقسام فرعية): أسماء الأقسام الفرعية
+      p.children.forEach(childName => body.appendChild(renderSubNode(catalog, p.name, childName)));
+    }else{
+      // المستوى 2 (بلا أقسام فرعية): عناوين الكتب مباشرة
+      booksWithCategory(catalog, p.name).forEach(entry => body.appendChild(renderBookTitleRow(catalog, entry, p.name)));
+    }
+  }
+  return card;
+}
+
+/* المستوى 2 (قسم له أبناء): اسم القسم الفرعي، وعند فتحه تظهر عناوين كتبه (المستوى 3أ) */
+function renderSubNode(catalog, parentName, childName){
+  const key = parentName + '||' + childName;
+  const items = booksWithCategory(catalog, childName);
+  const open = !!booksSubOpen[key];
+  const box = document.createElement('div');
+  box.style.cssText = 'border:1px solid var(--border);border-radius:8px;margin:6px 0;overflow:hidden';
+  box.innerHTML = `
+    <div class="subHead" style="padding:10px 12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;background:#fff8e4">
+      <span>↳ ${childName}</span><span class="pill">${items.length}</span>
+    </div>
+    <div class="subBody" style="padding:6px 8px"></div>
+  `;
+  box.querySelector('.subHead').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    booksSubOpen[key] = !booksSubOpen[key];
+    loadCurrentBooks();
+  });
+  if(open){
+    const body = box.querySelector('.subBody');
+    items.forEach(entry => body.appendChild(renderBookTitleRow(catalog, entry, childName)));
+  }
+  return box;
+}
+
+/* المستوى 3: عنوان الكتاب فقط؛ عند الضغط عليه يظهر نموذج التعديل الكامل (بيانات الكتاب) */
+function renderBookTitleRow(catalog, entry, leafCatName){
+  const b = entry.b;
+  const open = !!booksItemOpen[b.file];
+
+  if(!open){
+    const row = document.createElement('div');
+    row.style.cssText = 'padding:10px 12px;cursor:pointer;border-bottom:1px dashed var(--border)';
+    row.innerHTML = `<span>📘 ${(b.title || 'بدون عنوان')}</span>`;
+    row.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      booksItemOpen[b.file] = true;
+      loadCurrentBooks();
+    });
+    return row;
+  }
+
+  // مفتوح: بيانات الكتاب الكاملة (قابلة للتعديل/الحذف/إعادة الترتيب/التحميل)
+  const idxInCat = booksWithCategory(catalog, leafCatName);
+  const posInCat = idxInCat.findIndex(x => x.b.file === b.file);
+  const div = document.createElement('div');
+  div.className = 'bookCard';
+  div.innerHTML = `
+    <div class="collapseBtn" style="cursor:pointer;font-weight:bold;margin-bottom:8px">📘 ${(b.title||'بدون عنوان')} (اضغط للطي) ▲</div>
+    <label>العنوان</label>
+    <input type="text" class="e-title" value="${(b.title||'').replace(/"/g,'&quot;')}">
+    <label>المؤلف</label>
+    <input type="text" class="e-author" value="${(b.author||'').replace(/"/g,'&quot;')}">
+    <label>التصنيف</label>
+    ${categoryPickerHTML(b.category || 'عام', 'e-category')}
+    <div class="meta">الملف: ${b.file} <span class="pill">${((b.size||0)/1024).toFixed(0)} KB</span></div>
+    <div class="row" style="margin-top:8px">
+      <button class="secondary upBookBtn" ${posInCat===0?'disabled':''}>⬆ تقديم</button>
+      <button class="secondary downBookBtn" ${posInCat===idxInCat.length-1?'disabled':''}>⬇ تأخير</button>
+      <button class="saveBtn">حفظ التعديل</button>
+      <button class="danger deleteBtn">حذف الكتاب</button>
+      <a class="secondary" style="text-decoration:none;display:inline-block;padding:10px 16px;border:1px solid var(--accent);border-radius:8px;color:var(--accent)"
+         href="${rawUrl(b.file)}" target="_blank" rel="noopener">تحميل</a>
+    </div>
+    <div class="status" style="margin-top:6px"></div>
+  `;
+  const statusEl = div.querySelector('.status');
+  wireCategoryPicker(div, 'e-category', () => {});
+
+  div.querySelector('.collapseBtn').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    booksItemOpen[b.file] = false;
+    loadCurrentBooks();
+  });
+
+  div.querySelector('.upBookBtn').addEventListener('click', (ev) => { ev.stopPropagation(); moveBook(b.file, leafCatName, -1); });
+  div.querySelector('.downBookBtn').addEventListener('click', (ev) => { ev.stopPropagation(); moveBook(b.file, leafCatName, 1); });
+
+  div.querySelector('.saveBtn').addEventListener('click', async (ev) => {
+    ev.stopPropagation();
+    statusEl.textContent = 'جارِ الحفظ...';
+    statusEl.className = 'status';
+    try{
+      const newTitle = div.querySelector('.e-title').value;
+      const newAuthor = div.querySelector('.e-author').value;
+      const newCategory = readCategoryPicker(div, 'e-category') || 'عام';
+      await updateCatalog(cat2 => {
+        const idx = cat2.books.findIndex(x => x.file === b.file);
+        if(idx >= 0){
+          cat2.books[idx].title = newTitle;
+          cat2.books[idx].author = newAuthor;
+          cat2.books[idx].category = newCategory;
+        }
+        const tree = categoryTree(cat2);
+        if(!tree.some(p => p.name === newCategory || p.children.includes(newCategory))){
+          tree.push({ name: newCategory, children: [] });
+        }
+        cat2.categories = tree;
+      }, 'Edit book metadata: ' + b.file);
+      statusEl.textContent = 'تم الحفظ ✅';
+      statusEl.className = 'status ok';
+      loadCurrentBooks();
+      loadCategories();
+    }catch(e){
+      statusEl.textContent = 'خطأ: ' + e.message;
+      statusEl.className = 'status err';
+    }
+  });
+
+  div.querySelector('.deleteBtn').addEventListener('click', async (ev) => {
+    ev.stopPropagation();
+    if(!confirm('هل أنت متأكد من حذف "' + b.title + '" نهائياً؟')) return;
+    statusEl.textContent = 'جارِ الحذف...';
+    statusEl.className = 'status';
+    try{
+      const fileInfo = await getFileSha('books/' + b.file);
+      if(fileInfo.sha){
+        await deleteFile('books/' + b.file, fileInfo.sha, 'Delete book file: ' + b.file);
+      }
+      await updateCatalog(cat2 => {
+        cat2.books = cat2.books.filter(x => x.file !== b.file);
+      }, 'Remove book from catalog: ' + b.file);
+      delete booksItemOpen[b.file];
+      loadCurrentBooks();
+      loadCategories();
+    }catch(e){
+      statusEl.textContent = 'خطأ: ' + e.message;
+      statusEl.className = 'status err';
+    }
+  });
+
+  return div;
+}
+
+async function moveBook(file, cat, dir){
+  try{
+    await updateCatalog(catalog => {
+      const idxs = catalog.books
+        .map((b, i) => ({ b, i }))
+        .filter(x => (x.b.category || 'عام') === cat)
+        .map(x => x.i);
+      const myIndex = catalog.books.findIndex(b => b.file === file);
+      const pos = idxs.indexOf(myIndex);
+      const targetIndex = idxs[pos + dir];
+      if(targetIndex === undefined) return;
+      const tmp = catalog.books[myIndex];
+      catalog.books[myIndex] = catalog.books[targetIndex];
+      catalog.books[targetIndex] = tmp;
+    }, 'Reorder book: ' + file);
+    loadCurrentBooks();
+  }catch(e){
+    showStatus('listStatus', 'خطأ: ' + e.message, false);
+  }
+}
+
+document.getElementById('refreshBtn').addEventListener('click', () => { loadCurrentBooks(); loadCategories(); });
+document.getElementById('saveSettingsBtn').addEventListener('click', saveSettings);
+document.getElementById('testConnBtn').addEventListener('click', async () => {
+  showStatus('settingsStatus', 'جارِ الاختبار...', true);
+  try{
+    const s = getSettings();
+    const data = await ghRequest(`/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}`, {method:'GET'});
+    showStatus('settingsStatus', 'نجح الاتصال ✅ المستودع: ' + data.full_name, true);
+  }catch(e){
+    showStatus('settingsStatus', 'فشل الاتصال: ' + e.message, false);
+  }
+});
+
+loadSettings();
+loadCategories();
+loadCurrentBooks();
+</script>
+</body>
+</html>
