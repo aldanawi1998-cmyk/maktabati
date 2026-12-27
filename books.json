@@ -31,11 +31,11 @@
       "children": []
     },
     {
-      "name": "عام",
+      "name": "المنطق",
       "children": []
     },
     {
-      "name": "المنطق",
+      "name": "عام",
       "children": []
     },
     {
@@ -487,5 +487,5 @@
       "updatedAt": "2026-12-26T14:53:16.816Z"
     }
   ],
-  "version": 70
+  "version": 71
 }
