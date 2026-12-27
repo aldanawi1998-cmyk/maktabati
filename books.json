@@ -63,14 +63,6 @@
   ],
   "books": [
     {
-      "title": "7038",
-      "author": "",
-      "category": "عام",
-      "file": "my2zeupe-6nwee6-7038.epub",
-      "size": 2267518,
-      "updatedAt": "2026-12-25T12:43:49.044Z"
-    },
-    {
       "title": "7037",
       "author": "",
       "category": "عام",
@@ -503,5 +495,5 @@
       "updatedAt": "2026-12-26T14:53:16.816Z"
     }
   ],
-  "version": 68
+  "version": 69
 }
