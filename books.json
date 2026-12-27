@@ -63,14 +63,6 @@
   ],
   "books": [
     {
-      "title": "69711d54f2f0f_4cd7449c941bd1d3a72b910d1418ef41",
-      "author": "",
-      "category": "غير مصنف",
-      "file": "my2zf48h-6omq99-69711d54f2f0f_4cd7449c941bd1d3a72b910d1418ef41.epub",
-      "size": 559590,
-      "updatedAt": "2026-12-25T12:43:56.316Z"
-    },
-    {
       "title": "7312",
       "author": "",
       "category": "غير مصنف",
@@ -487,5 +479,5 @@
       "updatedAt": "2026-12-26T14:53:16.816Z"
     }
   ],
-  "version": 78
+  "version": 79
 }
