@@ -63,14 +63,6 @@
   ],
   "books": [
     {
-      "title": "23691",
-      "author": "",
-      "category": "عام",
-      "file": "23691.epub",
-      "size": 4381939,
-      "updatedAt": "2026-12-25T12:12:41.205Z"
-    },
-    {
       "title": "2573",
       "author": "",
       "category": "عام",
@@ -535,5 +527,5 @@
       "updatedAt": "2026-12-26T14:53:16.816Z"
     }
   ],
-  "version": 64
+  "version": 65
 }
