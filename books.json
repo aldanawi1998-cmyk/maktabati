@@ -63,14 +63,6 @@
   ],
   "books": [
     {
-      "title": "7312",
-      "author": "",
-      "category": "عام",
-      "file": "7312.epub",
-      "size": 403755,
-      "updatedAt": "2026-12-25T12:13:14.314Z"
-    },
-    {
       "title": "7038",
       "author": "",
       "category": "عام",
@@ -511,5 +503,5 @@
       "updatedAt": "2026-12-26T14:53:16.816Z"
     }
   ],
-  "version": 67
+  "version": 68
 }
