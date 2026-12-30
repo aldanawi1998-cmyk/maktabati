@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>إدارة مكتبتي</title>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <style>
   :root{
     --bg:#f5ecc4; --card:#efe3b8; --ink:#4a3410; --accent:#8b6528; --accentD:#6e4f1d;
@@ -80,6 +81,13 @@
 </div>
 
 <div class="card">
+  <h2 style="margin-top:0">🧩 بناء فهرس النصوص (للبحث داخل الموقع)</h2>
+  <div class="small" style="margin-bottom:8px">يحلّل كل كتاب من ملفه الأصلي، ويحفظ صفحاته وفهرسه في مجلد index/ داخل المستودع.</div>
+  <button id="buildIndexBtn">بناء الفهرس لكل الكتب</button>
+  <div class="status" id="indexStatus"></div>
+</div>
+
+<div class="card">
   <h2 style="margin-top:0">🗂️ إدارة الأقسام (هذا الترتيب هو ما يظهر في التطبيق من أعلى لأسفل)</h2>
   <div class="small" style="margin-bottom:8px">اضغط "➕ فرعي" بجانب أي قسم رئيسي لإنشاء قسم فرعي داخله (مثل: القرآن ← التفاسير).</div>
   <div id="catList"></div>
@@ -98,6 +106,647 @@
   <div class="status" id="listStatus"></div>
 </div>
 
+<script type="text/plain" id="parser-src">
+
+/* bokparser.js — minimal read-only Microsoft Access (Jet3 / Jet4) reader.
+   Enough to read Shamela .bok files (which are renamed .mdb databases). */
+(function (root) {
+  'use strict';
+
+  function MdbReader(buf, opts) {
+    opts = opts || {};
+    this.u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    this.dv = new DataView(this.u8.buffer, this.u8.byteOffset, this.u8.byteLength);
+    this.ver = this.u8[0x14];              // 0 = Jet3 (Access 97), >=1 = Jet4
+    this.jet4 = this.ver !== 0;
+    this.ps = this.jet4 ? 4096 : 2048;
+    this.codepage = opts.codepage || 'windows-1256';
+    this._dec = null;
+    this.nPages = Math.floor(this.u8.length / this.ps);
+    if (this.u8[0] !== 0 || this.nPages < 3) throw new Error('ليس ملف قاعدة بيانات صالحاً');
+  }
+
+  const P = MdbReader.prototype;
+  P.u16 = function (o) { return this.dv.getUint16(o, true); };
+  P.i16 = function (o) { return this.dv.getInt16(o, true); };
+  P.u32 = function (o) { return this.dv.getUint32(o, true); };
+  P.i32 = function (o) { return this.dv.getInt32(o, true); };
+
+  P.decodeText = function (bytes) {
+    if (!bytes.length) return '';
+    if (this.jet4) {
+      // Jet4: UTF-16LE, optionally "compressed" (FF FE prefix)
+      if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+        let out = '', compressed = true, i = 2;
+        let wide = [];
+        const flush = () => {
+          if (wide.length) {
+            out += new TextDecoder('utf-16le').decode(new Uint8Array(wide));
+            wide = [];
+          }
+        };
+        while (i < bytes.length) {
+          if (compressed) {
+            if (bytes[i] === 0) { compressed = false; i++; }
+            else { out += String.fromCharCode(bytes[i]); i++; }
+          } else {
+            if (bytes[i] === 0 && i + 1 < bytes.length && bytes[i + 1] === 0) {
+              // not expected; treat 0 0 as toggle back
+              flush(); compressed = true; i += 2; continue;
+            }
+            if (i + 1 >= bytes.length) break;
+            wide.push(bytes[i], bytes[i + 1]); i += 2;
+            if (i < bytes.length && bytes[i] === 0 && i + 1 < bytes.length && bytes[i + 1] !== 0 && false) { }
+          }
+          if (compressed && wide.length) flush();
+        }
+        flush();
+        return out;
+      }
+      return new TextDecoder('utf-16le').decode(bytes);
+    }
+    if (!this._dec) this._dec = new TextDecoder(this.codepage);
+    // strip trailing NULs
+    let e = bytes.length;
+    while (e > 0 && bytes[e - 1] === 0) e--;
+    return this._dec.decode(bytes.subarray(0, e));
+  };
+
+  // ---- table definition -------------------------------------------------
+  P.readTableDef = function (pg) {
+    const ps = this.ps, base = pg * ps;
+    if (this.u8[base] !== 0x02) throw new Error('صفحة تعريف جدول غير صالحة: ' + pg);
+    // concatenate continuation pages
+    let parts = [this.u8.subarray(base, base + ps)];
+    let next = this.u32(base + 4), guard = 0;
+    while (next && guard++ < 64) {
+      const nb = next * ps;
+      parts.push(this.u8.subarray(nb + 8, nb + ps));
+      next = this.u32(nb + 4);
+    }
+    let total = 0; parts.forEach(p => total += p.length);
+    const t = new Uint8Array(total); let o = 0;
+    parts.forEach(p => { t.set(p, o); o += p.length; });
+    const dv = new DataView(t.buffer);
+
+    const j4 = this.jet4;
+    const numRowsOff = j4 ? 16 : 12;
+    const numColsOff = j4 ? 45 : 25;
+    const numIdxsOff = j4 ? 47 : 27;
+    const numRidxOff = j4 ? 51 : 31;
+    const colsStart = j4 ? 63 : 43;
+    const ridxSize = j4 ? 12 : 8;
+    const colSize = j4 ? 25 : 18;
+
+    const numCols = dv.getUint16(numColsOff, true);
+    const numRidx = dv.getUint32(numRidxOff, true);
+    let p = colsStart + numRidx * ridxSize;
+    const cols = [];
+    for (let i = 0; i < numCols; i++, p += colSize) {
+      const c = { type: t[p] };
+      if (j4) {
+        c.num = dv.getUint16(p + 5, true);
+        c.varNum = dv.getUint16(p + 7, true);
+        c.rowNum = dv.getUint16(p + 9, true);
+        c.fixed = (t[p + 15] & 1) === 1;
+        c.fixedOff = dv.getUint16(p + 21, true);
+        c.size = dv.getUint16(p + 23, true);
+      } else {
+        c.num = dv.getUint16(p + 1, true);
+        c.varNum = dv.getUint16(p + 3, true);
+        c.rowNum = dv.getUint16(p + 5, true);
+        c.fixed = (t[p + 13] & 1) === 1;
+        c.fixedOff = dv.getUint16(p + 14, true);
+        c.size = dv.getUint16(p + 16, true);
+      }
+      cols.push(c);
+    }
+    // names
+    for (let i = 0; i < numCols; i++) {
+      let len, str;
+      if (j4) { len = dv.getUint16(p, true); p += 2; str = new TextDecoder('utf-16le').decode(t.subarray(p, p + len)); }
+      else { len = t[p]; p += 1; str = new TextDecoder(this.codepage).decode(t.subarray(p, p + len)); }
+      p += len;
+      cols[i].name = str;
+    }
+    // keep columns ordered by their definition order, but row parsing needs num
+    return { pg, numRows: dv.getUint32(numRowsOff, true), cols };
+  };
+
+  // ---- rows --------------------------------------------------------------
+  P.pageRowRange = function (pgBuf, pgBase, idx) {
+    const ps = this.ps;
+    const hdr = this.jet4 ? 14 : 10;
+    const off = this.u16(pgBase + hdr + idx * 2);
+    const start = off & 0x1FFF;
+    let end;
+    if (idx === 0) end = ps; else end = this.u16(pgBase + hdr + (idx - 1) * 2) & 0x1FFF;
+    return { off, start, end: end - 1 };
+  };
+
+  P.readLval = function (hdrBytes, memoStart, absRowStart, rowEnd) {
+    // hdrBytes: 12-byte header at memoStart in this.u8
+    const lenField = this.u32(memoStart);
+    const len = lenField & 0x3FFFFFFF;
+    const flags = lenField >>> 24;
+    const ptr = this.u32(memoStart + 4);
+    if (flags & 0x80) {
+      // inline
+      return this.u8.subarray(memoStart + 12, Math.min(memoStart + 12 + len, rowEnd + 1));
+    }
+    const getRow = (ptrv) => {
+      const pg = ptrv >>> 8, row = ptrv & 0xFF;
+      const base = pg * this.ps;
+      const r = this.pageRowRange(null, base, row);
+      return this.u8.subarray(base + r.start, base + r.end + 1);
+    };
+    if (flags & 0x40) {
+      const d = getRow(ptr);
+      return d.subarray(0, len);
+    }
+    // multi-page chain: each row = 4-byte next pointer + data
+    const chunks = []; let total = 0, cur = ptr, guard = 0;
+    while (cur && guard++ < 100000) {
+      const d = getRow(cur);
+      const next = this.u32(d.byteOffset - this.u8.byteOffset);
+      const data = d.subarray(4);
+      chunks.push(data); total += data.length;
+      cur = next;
+    }
+    const out = new Uint8Array(total); let o = 0;
+    chunks.forEach(c => { out.set(c, o); o += c.length; });
+    return out.subarray(0, len);
+  };
+
+  P.crackRow = function (def, rowStartAbs, rowEndAbs) {
+    const j4 = this.jet4, u8 = this.u8;
+    const cols = def.cols;
+    const nCols = j4 ? this.u16(rowStartAbs) : u8[rowStartAbs];
+    const fixBase = rowStartAbs + (j4 ? 2 : 1);
+    const maskSz = Math.ceil(nCols / 8);
+    const maskStart = rowEndAbs - maskSz + 1;
+    const rowLen = rowEndAbs - rowStartAbs + 1;
+
+    let varCols = 0, offs = [];
+    if (j4) {
+      varCols = this.u16(rowEndAbs - maskSz - 1);
+      const tbl = rowEndAbs - maskSz - 3;
+      for (let i = 0; i <= varCols; i++) offs.push(this.u16(tbl - i * 2));
+    } else {
+      varCols = u8[rowEndAbs - maskSz];
+      let numJumps = Math.floor((rowLen - 1) / 256);
+      let colPtr = rowEndAbs - maskSz - numJumps - 1;
+      if (Math.floor((colPtr - rowStartAbs - varCols) / 256) < numJumps) numJumps--;
+      let jumpsUsed = 0;
+      for (let i = 0; i <= varCols; i++) {
+        while (jumpsUsed < numJumps && i === u8[rowEndAbs - maskSz - jumpsUsed - 1]) jumpsUsed++;
+        offs.push(u8[colPtr - i] + jumpsUsed * 256);
+      }
+    }
+
+    const row = {};
+    for (const c of cols) {
+      const bit = (u8[maskStart + (c.num >> 3)] >> (c.num & 7)) & 1;
+      if (c.type === 1) { row[c.name] = !!bit; continue; }   // boolean
+      if (!bit) { row[c.name] = null; continue; }
+      let s, e;
+      if (c.fixed) {
+        s = fixBase + c.fixedOff;
+        e = s + (c.type === 1 ? 0 : this.fixedSize(c));
+        row[c.name] = this.readFixed(c, s);
+        continue;
+      }
+      const vi = c.varNum;
+      if (vi >= varCols) { row[c.name] = null; continue; }
+      s = rowStartAbs + offs[vi];
+      e = rowStartAbs + offs[vi + 1];
+      if (e < s) e = s;
+      if (c.type === 10) row[c.name] = this.decodeText(u8.subarray(s, e));
+      else if (c.type === 12) {
+        if (e - s < 12) row[c.name] = '';
+        else row[c.name] = this.decodeText(this.readLval(null, s, rowStartAbs, rowEndAbs));
+      } else if (c.type === 11) {
+        row[c.name] = e - s < 12 ? new Uint8Array(0) : this.readLval(null, s, rowStartAbs, rowEndAbs);
+      } else row[c.name] = u8.slice(s, e);
+    }
+    return row;
+  };
+
+  P.fixedSize = function (c) {
+    switch (c.type) { case 2: return 1; case 3: return 2; case 4: return 4; case 5: return 8;
+      case 6: return 4; case 7: return 8; case 8: return 8; case 15: return 16; case 16: return 17; }
+    return c.size;
+  };
+
+  P.readFixed = function (c, s) {
+    switch (c.type) {
+      case 2: return this.u8[s];
+      case 3: return this.i16(s);
+      case 4: return this.i32(s);
+      case 5: return Number(this.dv.getBigInt64(s, true)) / 10000;
+      case 6: return this.dv.getFloat32(s, true);
+      case 7: return this.dv.getFloat64(s, true);
+      case 8: return this.dv.getFloat64(s, true);   // OLE date
+      default: return this.u8.slice(s, s + this.fixedSize(c));
+    }
+  };
+
+  P.readRows = function (def) {
+    const rows = [];
+    const ps = this.ps, hdr = this.jet4 ? 14 : 10, cntOff = this.jet4 ? 12 : 8;
+    for (let pg = 1; pg < this.nPages; pg++) {
+      const base = pg * ps;
+      if (this.u8[base] !== 0x01) continue;
+      if (this.u32(base + 4) !== def.pg) continue;
+      const n = this.u16(base + cntOff);
+      for (let i = 0; i < n; i++) {
+        const off = this.u16(base + hdr + i * 2);
+        if (off & 0x8000) continue;                 // deleted
+        let start = off & 0x1FFF;
+        let end = (i === 0 ? ps : (this.u16(base + hdr + (i - 1) * 2) & 0x1FFF)) - 1;
+        let absS = base + start, absE = base + end;
+        if (off & 0x4000) {                          // overflow pointer
+          const ptr = this.u32(absS);
+          const opg = ptr >>> 8, orow = ptr & 0xFF;
+          const ob = opg * ps;
+          const oo = this.u16(ob + hdr + orow * 2);
+          const os = oo & 0x1FFF;
+          const oe = (orow === 0 ? ps : (this.u16(ob + hdr + (orow - 1) * 2) & 0x1FFF)) - 1;
+          absS = ob + os; absE = ob + oe;
+        }
+        try { rows.push(this.crackRow(def, absS, absE)); } catch (err) { /* skip broken row */ }
+      }
+    }
+    return rows;
+  };
+
+  // ---- catalog -----------------------------------------------------------
+  P.catalog = function () {
+    if (this._cat) return this._cat;
+    const def = this.readTableDef(2);
+    const rows = this.readRows(def);
+    const out = {};
+    for (const r of rows) {
+      if (r.Type === 1 && r.Name && !/^MSys/i.test(r.Name)) out[r.Name] = (r.Id & 0xFFFFFF);
+    }
+    return (this._cat = out);
+  };
+
+  P.tableNames = function () { return Object.keys(this.catalog()); };
+
+  P.table = function (name) {
+    const cat = this.catalog();
+    if (!(name in cat)) throw new Error('جدول غير موجود: ' + name);
+    const def = this.readTableDef(cat[name]);
+    return { name, columns: def.cols.map(c => c.name), rows: this.readRows(def) };
+  };
+
+  P.tableDef = function (name) { return this.readTableDef(this.catalog()[name]); };
+
+  const api = { MdbReader };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.BokParser = api;
+})(typeof self !== 'undefined' ? self : this);
+
+/* extract.js — turns a parsed Access database into one or more Shamela books. */
+function extractBooks(buf, fileName) {
+  var r = new BokParser.MdbReader(buf);
+  var names = r.tableNames();
+  var low = function (s) { return String(s).toLowerCase(); };
+  var get = function (row, k) {
+    for (var key in row) if (low(key) === k) return row[key];
+    return undefined;
+  };
+  var findTable = function (n) { return names.find(function (x) { return low(x) === n; }); };
+
+  var mainRows = [];
+  var mainName = findTable('main');
+  if (mainName) mainRows = r.table(mainName).rows;
+
+  var sets = [];
+  names.forEach(function (n) {
+    var m = /^b(\d+)$/i.exec(n);
+    if (m) sets.push({ id: +m[1], b: n, t: findTable('t' + m[1]) });
+  });
+  if (!sets.length) {
+    var bk = findTable('book');
+    if (bk) {
+      var mid = mainRows.length ? get(mainRows[0], 'bkid') : null;
+      var h = 0; for (var i = 0; i < fileName.length; i++) h = (h * 31 + fileName.charCodeAt(i)) >>> 0;
+      sets.push({ id: mid || h, b: bk, t: findTable('title') });
+    }
+  }
+  if (!sets.length) throw new Error('لم أجد نص كتاب داخل هذا الملف (لا يوجد جدول للصفحات).');
+
+  var base = String(fileName).replace(/\.[^.]+$/, '');
+  return sets.map(function (s) {
+    var main = mainRows.filter(function (m) { return get(m, 'bkid') === s.id; })[0] || mainRows[0] || {};
+    var rows = r.table(s.b).rows;
+    var pages = [];
+    rows.forEach(function (row) {
+      var id = get(row, 'id');
+      var t = get(row, 'nass');
+      if (id == null) return;
+      var part = get(row, 'part');
+      pages.push({ i: id, n: get(row, 'page'), p: part == null ? '' : String(part), t: t == null ? '' : String(t) });
+    });
+    pages.sort(function (a, b) { return a.i - b.i; });
+
+    var toc = [];
+    if (s.t) {
+      r.table(s.t).rows.forEach(function (row) {
+        var id = get(row, 'id'), tit = get(row, 'tit');
+        if (id == null || tit == null) return;
+        toc.push({ id: id, tit: String(tit), lvl: get(row, 'lvl') || 1 });
+      });
+      toc.sort(function (a, b) { return a.id - b.id; });
+    }
+    var str = function (v) { return v == null ? '' : String(v).replace(/\r\n?/g, '\n').trim(); };
+    return {
+      id: s.id,
+      title: str(get(main, 'bk')) || base,
+      author: str(get(main, 'auth')),
+      authorInfo: str(get(main, 'authinf')),
+      card: str(get(main, 'betaka')),
+      info: str(get(main, 'inf')),
+      cat: str(get(main, 'cat')),
+      fileName: fileName,
+      pageCount: pages.length,
+      pages: pages,
+      toc: toc
+    };
+  });
+}
+
+
+</script>
+<script>
+var parserSrc = document.getElementById("parser-src").textContent;
+var worker = null, workerBad = false, mainExtract = null;
+function getWorker() {
+  if (worker || workerBad) return worker;
+  try {
+    var code = parserSrc + '\nself.onmessage=function(e){try{var out=extractBooks(e.data.buf,e.data.name);self.postMessage({ok:true,books:out});}catch(err){self.postMessage({ok:false,error:String(err&&err.message||err)});}};';
+    worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+  } catch (e) { workerBad = true; worker = null; }
+  return worker;
+}
+function parseMain(buf, name) {
+  if (!mainExtract) mainExtract = new Function(parserSrc + '\nreturn extractBooks;')();
+  return mainExtract(buf, name);
+}
+/* ---------- EPUB (ملفات الشاملة بصيغة epub، وأي epub عربي عادي) ---------- */
+async function zipOpen(buf) {
+  var u8 = new Uint8Array(buf), dv = new DataView(buf), e = -1, td = new TextDecoder('utf-8');
+  for (var i = u8.length - 22; i >= Math.max(0, u8.length - 66000); i--) { if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; } }
+  if (e < 0) throw new Error('الملف ليس أرشيف EPUB صالحاً');
+  var n = dv.getUint16(e + 10, true), p = dv.getUint32(e + 16, true), files = {};
+  for (var k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    var method = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    files[td.decode(u8.subarray(p + 46, p + 46 + nl))] = { method: method, csz: csz, lo: lo };
+    p += 46 + nl + el + cl;
+  }
+  async function read(name) {
+    var f = files[name]; if (!f) return null;
+    var ds = f.lo + 30 + dv.getUint16(f.lo + 26, true) + dv.getUint16(f.lo + 28, true), data = u8.subarray(ds, ds + f.csz);
+    if (f.method === 0) return data;
+    if (f.method !== 8) throw new Error('طريقة ضغط غير مدعومة داخل EPUB');
+    if (typeof DecompressionStream !== 'function') throw new Error('هذا المتصفح لا يدعم فك ضغط EPUB. استعمل Chrome حديثاً.');
+    var stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return { names: Object.keys(files), has: function (nm) { return !!files[nm]; }, text: async function (nm) { var d = await read(nm); return d ? td.decode(d) : null; } };
+}
+function epubPath(base, href) {
+  href = String(href || '').split('#')[0];
+  try { href = decodeURIComponent(href); } catch (e) {}
+  var out = [];
+  (base + href).split('/').forEach(function (x) { if (x === '..') out.pop(); else if (x && x !== '.') out.push(x); });
+  return out.join('/');
+}
+function epubDigits(s) { return String(s == null ? '' : s).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).trim(); }
+async function parseEpub(buf, name) {
+  var z = await zipOpen(buf), X = function (t, mime) { return new DOMParser().parseFromString(t, mime); };
+  var cont = await z.text('META-INF/container.xml'), m = /full-path\s*=\s*["']([^"']+)["']/.exec(cont || '');
+  if (!m) throw new Error('لم أجد نص كتاب داخل ملف EPUB (ملف container.xml مفقود).');
+  var opfPath = m[1], base = opfPath.indexOf('/') >= 0 ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+  var opf = X(await z.text(opfPath), 'application/xml');
+  var meta = function (tag) { var el = opf.getElementsByTagNameNS('*', tag)[0]; return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; };
+  var man = {};
+  Array.prototype.forEach.call(opf.getElementsByTagNameNS('*', 'item'), function (it) { man[it.getAttribute('id')] = { href: it.getAttribute('href'), type: it.getAttribute('media-type') || '', props: it.getAttribute('properties') || '' }; });
+  var spine = Array.prototype.map.call(opf.getElementsByTagNameNS('*', 'itemref'), function (r) { return r.getAttribute('idref'); }).filter(function (id) { return man[id]; });
+  if (!spine.length) throw new Error('لم أجد نص كتاب داخل ملف EPUB (لا توجد صفحات في الفهرس).');
+  var infoPath = null, items = [];
+  spine.forEach(function (id) {
+    var path = epubPath(base, man[id].href);
+    if (id === 'info' || /(^|\/)info\.x?html?$/i.test(path)) { infoPath = path; return; }
+    items.push(path);
+  });
+  /* قراءة الصفحات على دفعات */
+  var parsed = new Array(items.length);
+  async function one(ix) {
+    var html = await z.text(items[ix]); if (html == null) return;
+    var doc = X(html, 'text/html'), root = doc.getElementById('book-container') || doc.body, part = '', pg = null;
+    var cs = doc.body.querySelectorAll('div.center, p.center'), foot = null; /* التذييل يقع خارج book-container */
+    for (var c = cs.length - 1; c >= 0; c--) { var mm = /الجزء\s*:\s*(.+?)\s*[¦|]\s*الصفحة\s*:\s*(.+)$/.exec(cs[c].textContent.replace(/\s+/g, ' ').trim()); if (mm) { part = epubDigits(mm[1]); pg = epubDigits(mm[2]); foot = cs[c]; break; } }
+    if (foot) foot.remove();
+    var anchors = Array.prototype.map.call(root.querySelectorAll('a[id], a[name]'), function (a) { return a.getAttribute('id') || a.getAttribute('name'); });
+    Array.prototype.forEach.call(root.querySelectorAll('hr, script, style'), function (h) { h.remove(); });
+    Array.prototype.forEach.call(root.querySelectorAll('br'), function (b) { b.replaceWith('\n'); });
+    Array.prototype.forEach.call(root.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6, li, tr'), function (b) { b.appendChild(doc.createTextNode('\n')); });
+    Array.prototype.forEach.call(root.querySelectorAll('.footnote-hr'), function (f) { f.replaceWith('\n\n'); });
+    Array.prototype.forEach.call(root.querySelectorAll('.footnote'), function (f) { f.insertBefore(doc.createTextNode('\n'), f.firstChild); });
+    var t = root.textContent.replace(/ /g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    parsed[ix] = { t: t, part: part, pg: pg, anchors: anchors };
+  }
+  for (var s = 0; s < items.length; s += 40) { await Promise.all(items.slice(s, s + 40).map(function (_, j) { return one(s + j); })); await sleep(0); }
+  var pages = [], anchorPage = {}, filePage = {}, pend = [], anyNum = parsed.some(function (r) { return r && r.pg != null && /^\d+$/.test(r.pg); });
+  parsed.forEach(function (r, ix) {
+    if (!r) return;
+    pend = pend.concat(r.anchors);
+    if (!r.t) return;
+    var idx = pages.length;
+    pages.push({ i: idx + 1, n: anyNum ? (/^\d+$/.test(r.pg || '') ? +r.pg : null) : idx + 1, p: r.part || '', t: r.t });
+    pend.forEach(function (a) { anchorPage[a] = idx; }); pend = [];
+    if (filePage[items[ix]] == null) filePage[items[ix]] = idx;
+  });
+  if (!pages.length) throw new Error('لم أجد نصاً داخل ملف EPUB.');
+  /* الفهرس من toc.ncx (أو nav في EPUB3) */
+  var toc = [], tocPath = null, navPath = null;
+  Object.keys(man).forEach(function (id) { if (/dtbncx/.test(man[id].type) || id === 'ncx') tocPath = epubPath(base, man[id].href); if (/\bnav\b/.test(man[id].props)) navPath = epubPath(base, man[id].href); });
+  function addToc(src, tit, lvl, from) {
+    var h = String(src || '').split('#'), path = epubPath(from, h[0]), idx = h[1] != null && anchorPage[h[1]] != null ? anchorPage[h[1]] : filePage[path];
+    tit = String(tit || '').replace(/\s+/g, ' ').trim();
+    if (idx == null || !tit) return;
+    toc.push({ id: pages[idx].i, tit: tit, lvl: lvl });
+  }
+  if (tocPath && z.has(tocPath)) {
+    var ncx = X(await z.text(tocPath), 'application/xml'), tbase = tocPath.indexOf('/') >= 0 ? tocPath.slice(0, tocPath.lastIndexOf('/') + 1) : '';
+    (function walk(el, lvl) {
+      Array.prototype.forEach.call(el.children, function (ch) {
+        if (ch.localName !== 'navPoint') return;
+        var lab = Array.prototype.filter.call(ch.children, function (x) { return x.localName === 'navLabel'; })[0], con = Array.prototype.filter.call(ch.children, function (x) { return x.localName === 'content'; })[0];
+        if (lab && con) addToc(con.getAttribute('src'), lab.textContent, lvl, tbase);
+        walk(ch, lvl + 1);
+      });
+    })(ncx.getElementsByTagNameNS('*', 'navMap')[0] || ncx.documentElement, 1);
+  } else if (navPath && z.has(navPath)) {
+    var nd = X(await z.text(navPath), 'text/html'), nbase = navPath.indexOf('/') >= 0 ? navPath.slice(0, navPath.lastIndexOf('/') + 1) : '';
+    Array.prototype.forEach.call(nd.querySelectorAll('nav a[href]'), function (a) { var d = 1, q = a.parentElement; while (q && q.tagName !== 'NAV') { if (q.tagName === 'OL' || q.tagName === 'UL') d++; q = q.parentElement; } addToc(a.getAttribute('href'), a.textContent, Math.max(1, d - 1), nbase); });
+  }
+  /* بطاقة الكتاب من info.xhtml عند وجودها */
+  var card = '';
+  if (infoPath && z.has(infoPath)) {
+    var idoc = X(await z.text(infoPath), 'text/html');
+    Array.prototype.forEach.call(idoc.querySelectorAll('img, hr'), function (e) { e.remove(); });
+    Array.prototype.forEach.call(idoc.querySelectorAll('.info-item, .title, .center'), function (e) { e.appendChild(idoc.createTextNode('\n')); });
+    card = (idoc.getElementById('book-container') || idoc.body).textContent.replace(/ /g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  var baseName = String(name).replace(/\.[^.]+$/, ''), id;
+  if (/^\d{1,9}$/.test(baseName)) id = +baseName; /* رقم الكتاب في الشاملة */
+  else { var key = meta('identifier') || baseName, h = 7; for (var q = 0; q < key.length; q++) h = (h * 31 + key.charCodeAt(q)) >>> 0; id = 10000000 + (h % 1000000000); }
+  return [{ id: id, title: meta('title') || baseName, author: meta('creator'), authorInfo: '', card: card, info: '', cat: '', fileName: name, pageCount: pages.length, pages: pages, toc: toc }];
+}
+/* ---------- PDF (ملفات PDF القابلة للبحث، تُقرأ طبقتها النصية مباشرة) ---------- */
+var PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+var PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+var pdfLibPromise = null;
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (pdfLibPromise) return pdfLibPromise;
+  pdfLibPromise = new Promise(function (res, rej) {
+    var s = document.createElement('script');
+    s.src = PDFJS_URL;
+    s.onload = function () {
+      if (!window.pdfjsLib) { rej(new Error('تعذّر تهيئة محرك قراءة PDF.')); return; }
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+      res(window.pdfjsLib);
+    };
+    s.onerror = function () { pdfLibPromise = null; rej(new Error('تعذّر تحميل محرك قراءة PDF من الإنترنت. تأكد من الاتصال وأعد المحاولة.')); };
+    document.head.appendChild(s);
+  });
+  return pdfLibPromise;
+}
+async function parsePdfWith(lib, buf, name) {
+  var doc = await lib.getDocument({ data: new Uint8Array(buf) }).promise;
+  var raw = [];
+  for (var i = 1; i <= doc.numPages; i++) {
+    var pg = await doc.getPage(i), tc = await pg.getTextContent(), out = '';
+    tc.items.forEach(function (it) {
+      if (!it.str) { if (it.hasEOL) out += '\n'; return; }
+      out += it.str + (it.hasEOL ? '\n' : ' ');
+    });
+    /* NFKC يحوّل أشكال العرض (presentation forms) إلى حروف عربية عادية، و"ـ" الممتدة للزينة تُزال من خطوط الفصل */
+    out = out.normalize('NFKC').replace(/\uFD3E/g, '(').replace(/\uFD3F/g, ')').replace(/[ـ\-_·.]{6,}/g, ' ');
+    var t = out.replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    raw.push({ n: i, t: t });
+    if (i % 20 === 0) await sleep(0);
+  }
+  /* نحتفظ برقم صفحة PDF في n، ونستبعد الصفحات الخالية من النص (مثل صفحات الغلاف الفارغة) */
+  var pages = [], byN = {};
+  raw.forEach(function (r) {
+    if (!r.t) return;
+    pages.push({ i: pages.length + 1, n: r.n, p: '', t: r.t });
+    byN[r.n] = pages.length;
+  });
+  if (!pages.length) throw new Error('لم أجد نصًا قابلًا للبحث في ملف PDF. الملف على الأرجح ممسوح ضوئيًا، ويحتاج تعرّفًا ضوئيًا (OCR) قبل إضافته.');
+  var info = {};
+  try { var md = await doc.getMetadata(); info = (md && md.info) || {}; } catch (e) {}
+  /* الفهرس من مخطط PDF (outline) إن وُجد */
+  var toc = [];
+  try {
+    var outline = await doc.getOutline();
+    var walk = async function (items, lvl) {
+      for (var k = 0; k < (items || []).length; k++) {
+        var it = items[k], dest = it.dest;
+        if (typeof dest === 'string') dest = await doc.getDestination(dest);
+        var pIdx = null;
+        if (dest && dest[0]) { try { pIdx = await doc.getPageIndex(dest[0]); } catch (e) {} }
+        var pi = pIdx != null ? byN[pIdx + 1] : null;
+        if (pi && it.title) toc.push({ id: pi, tit: String(it.title).replace(/\s+/g, ' ').trim(), lvl: lvl });
+        if (it.items && it.items.length) await walk(it.items, lvl + 1);
+      }
+    };
+    await walk(outline, 1);
+  } catch (e) {}
+  var title = String(info.Title || '').trim() || String(name).replace(/\.[^.]+$/, '');
+  var key = String(name), h = 7;
+  for (var q = 0; q < key.length; q++) h = (h * 31 + key.charCodeAt(q)) >>> 0;
+  var id = 20000000 + (h % 900000000);
+  return [{
+    id: id, title: title, author: String(info.Author || '').trim(), authorInfo: '',
+    card: 'ملف PDF مستورد. أرقام الصفحات هنا هي أرقام صفحات ملف PDF نفسه.',
+    info: '', cat: '', fileName: name, pageCount: pages.length, pages: pages, toc: toc
+  }];
+}
+async function parsePdf(buf, name) {
+  var lib = await loadPdfJs();
+  return parsePdfWith(lib, buf, name);
+}
+function parseBook(buf, name) {
+  var hd = new Uint8Array(buf, 0, 4);
+  if (/\.pdf$/i.test(name) || (hd[0] === 0x25 && hd[1] === 0x50 && hd[2] === 0x44 && hd[3] === 0x46)) return parsePdf(buf, name);
+  if (/\.epub$/i.test(name) || (hd[0] === 0x50 && hd[1] === 0x4B && hd[2] === 0x03 && hd[3] === 0x04)) return parseEpub(buf, name);
+  var w = getWorker();
+  if (w) {
+    return new Promise(function (res, rej) {
+      var done = false;
+      w.onmessage = function (e) { done = true; if (e.data.ok) res(e.data.books); else rej(new Error(e.data.error)); };
+      w.onerror = function () { if (done) return; workerBad = true; worker = null; try { res(parseMain(buf, name)); } catch (err) { rej(err); } };
+      w.postMessage({ buf: buf, name: name }, [buf]);
+    });
+  }
+  return sleep(30).then(function () { return parseMain(buf, name); });
+}
+
+</script>
+<script>
+/* ---------- بناء فهرس النصوص للمستودع (index/) ---------- */
+function indexBase(file){ return String(file).replace(/\.(epub|bok|pdf)$/i,''); }
+
+async function buildIndexAll(){
+  const btn = document.getElementById('buildIndexBtn');
+  btn.disabled = true;
+  try{
+    showStatus('indexStatus', 'جارِ قراءة الفهرس من GitHub...', true);
+    const ref = await getBranchRef();
+    const parentCommitSha = ref.object.sha;
+    const parentCommit = await getCommitObj(parentCommitSha);
+    const baseTreeSha = parentCommit.tree.sha;
+    const { catalog } = await getCatalog();
+    const books = (catalog.books || []).filter(b => b.file);
+    const manifest = {};
+    const treeEntries = [];
+    for(let i = 0; i < books.length; i++){
+      const b = books[i];
+      showStatus('indexStatus', `جارِ تحليل الكتاب ${i+1} من ${books.length}: ${b.title || b.file}`, true);
+      const res = await fetch(rawUrl(b.file), {cache:'no-cache'});
+      if(!res.ok) throw new Error('تعذر تنزيل الملف: ' + b.file + ' (' + res.status + ')');
+      const buf = await res.arrayBuffer();
+      const parsed = await parseBook(buf, b.file);
+      manifest[b.file] = [];
+      for(const p of parsed){
+        const path = 'index/' + indexBase(b.file) + (parsed.length > 1 ? '-' + p.id : '') + '.json';
+        const payload = { id: p.id, title: p.title, author: p.author || '', pageCount: p.pageCount || (p.pages || []).length, pages: p.pages || [], toc: p.toc || [] };
+        const blob = await createBlob(b64FromUtf8(JSON.stringify(payload)));
+        treeEntries.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
+        manifest[b.file].push({ id: p.id, path });
+      }
+    }
+    treeEntries.push({ path: 'index/manifest.json', mode: '100644', type: 'blob', content: JSON.stringify(manifest, null, 2) });
+    showStatus('indexStatus', 'جارِ حفظ الفهرس في عملية واحدة...', true);
+    const newTree = await createTree(baseTreeSha, treeEntries);
+    const newCommit = await createCommitObj('Build text index for ' + books.length + ' book(s)', newTree.sha, parentCommitSha);
+    await updateBranchRef(newCommit.sha);
+    showStatus('indexStatus', `تم بناء الفهرس لـ ${books.length} كتاب ✅`, true);
+  }catch(e){
+    showStatus('indexStatus', 'خطأ: ' + e.message, false);
+  }
+  btn.disabled = false;
+}
+
+</script>
 <script>
 const GH_API = 'https://api.github.com';
 
@@ -1015,6 +1664,7 @@ document.getElementById('testConnBtn').addEventListener('click', async () => {
   }
 });
 
+document.getElementById('buildIndexBtn').addEventListener('click', buildIndexAll);
 loadSettings();
 loadCategories();
 loadCurrentBooks();
