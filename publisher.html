@@ -725,7 +725,7 @@ async function parseIndexBook(b){
 /* يكتب كومِت واحداً يحمل كتاباً واحداً (ملفاته) مع manifest محدَّث، ويعيد المحاولة مرة عند التعارض */
 async function commitIndexBook(entries, manifest, message){
   let lastErr;
-  for(let attempt = 0; attempt < 2; attempt++){
+  for(let attempt = 0; attempt < 5; attempt++){
     try{
       const ref = await getBranchRef();
       const parentSha = ref.object.sha;
@@ -736,7 +736,7 @@ async function commitIndexBook(entries, manifest, message){
       const commit = await createCommitObj(message, tree.sha, parentSha);
       await updateBranchRef(commit.sha);
       return;
-    }catch(e){ lastErr = e; await sleep(800); }
+    }catch(e){ lastErr = e; if(/401/.test(String(e.message))) throw e; await sleep(1500 * (attempt + 1)); }
   }
   throw lastErr;
 }
@@ -784,6 +784,10 @@ async function buildIndexAll(){
       }catch(e){
         if(prev) manifest[b.file] = prev; else delete manifest[b.file];
         failed.push(label + ': ' + e.message);
+        if(/401/.test(String(e.message))){
+          failed.push('توقفت العملية: مفتاح GitHub غير صالح. اختبر الاتصال وأنشئ مفتاحاً جديداً إن لزم، ثم أعد الضغط.');
+          break;
+        }
       }
     }
     const pctEnd = Math.round((doneCount / books.length) * 100);
