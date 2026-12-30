@@ -82,8 +82,9 @@
 
 <div class="card">
   <h2 style="margin-top:0">🧩 بناء فهرس النصوص (للبحث داخل الموقع)</h2>
-  <div class="small" style="margin-bottom:8px">يحلّل كل كتاب من ملفه الأصلي، ويحفظ صفحاته وفهرسه في مجلد index/ داخل المستودع.</div>
-  <button id="buildIndexBtn">بناء الفهرس لكل الكتب</button>
+  <div class="small" style="margin-bottom:8px">يحلّل كل كتاب من ملفه الأصلي، ويحفظ صفحاته وفهرسه في مجلد index/. يتخطى الكتب المفهرسة من قبل، ويحفظ كل كتاب فور انتهائه، فإن انقطع البناء أكمله بالضغط مرة أخرى. أبقِ الشاشة مضاءة أثناءه.</div>
+  <label style="display:flex;align-items:center;gap:8px;margin:6px 0 10px"><input type="checkbox" id="forceRebuild" style="width:auto;margin:0"> إعادة بناء الكل من الصفر</label>
+  <button id="buildIndexBtn">بناء الفهرس</button>
   <div class="status" id="indexStatus"></div>
 </div>
 
@@ -702,48 +703,101 @@ function parseBook(buf, name) {
 
 </script>
 <script>
-/* ---------- بناء فهرس النصوص للمستودع (index/) ---------- */
+/* ---------- بناء فهرس النصوص (index/): قابل للاستئناف، يحفظ كل كتاب فور انتهائه ---------- */
 function indexBase(file){ return String(file).replace(/\.(epub|bok|pdf)$/i,''); }
+
+async function readManifest(){
+  try{
+    const f = await getFileSha('index/manifest.json');
+    if(!f || !f.content) return {};
+    const m = JSON.parse(utf8FromB64(f.content.replace(/\n/g,'')));
+    return (m && typeof m === 'object') ? m : {};
+  }catch(e){ return {}; }
+}
+
+async function parseIndexBook(b){
+  const res = await fetch(rawUrl(b.file), {cache:'no-cache'});
+  if(!res.ok) throw new Error('تعذر تنزيل الملف (' + res.status + ')');
+  const buf = await res.arrayBuffer();
+  return await parseBook(buf, b.file);
+}
+
+/* يكتب كومِت واحداً يحمل كتاباً واحداً (ملفاته) مع manifest محدَّث، ويعيد المحاولة مرة عند التعارض */
+async function commitIndexBook(entries, manifest, message){
+  let lastErr;
+  for(let attempt = 0; attempt < 2; attempt++){
+    try{
+      const ref = await getBranchRef();
+      const parentSha = ref.object.sha;
+      const parent = await getCommitObj(parentSha);
+      const all = entries.slice();
+      all.push({ path:'index/manifest.json', mode:'100644', type:'blob', content: JSON.stringify(manifest, null, 2) });
+      const tree = await createTree(parent.tree.sha, all);
+      const commit = await createCommitObj(message, tree.sha, parentSha);
+      await updateBranchRef(commit.sha);
+      return;
+    }catch(e){ lastErr = e; await sleep(800); }
+  }
+  throw lastErr;
+}
 
 async function buildIndexAll(){
   const btn = document.getElementById('buildIndexBtn');
+  const force = document.getElementById('forceRebuild').checked;
   btn.disabled = true;
+  let lock = null;
+  try{ if(navigator.wakeLock){ lock = await navigator.wakeLock.request('screen'); } }catch(e){}
+  const failed = [];
+  let saved = 0;
   try{
     showStatus('indexStatus', 'جارِ قراءة الفهرس من GitHub...', true);
-    const ref = await getBranchRef();
-    const parentCommitSha = ref.object.sha;
-    const parentCommit = await getCommitObj(parentCommitSha);
-    const baseTreeSha = parentCommit.tree.sha;
     const { catalog } = await getCatalog();
     const books = (catalog.books || []).filter(b => b.file);
-    const manifest = {};
-    const treeEntries = [];
-    for(let i = 0; i < books.length; i++){
-      const b = books[i];
-      showStatus('indexStatus', `جارِ تحليل الكتاب ${i+1} من ${books.length}: ${b.title || b.file}`, true);
-      const res = await fetch(rawUrl(b.file), {cache:'no-cache'});
-      if(!res.ok) throw new Error('تعذر تنزيل الملف: ' + b.file + ' (' + res.status + ')');
-      const buf = await res.arrayBuffer();
-      const parsed = await parseBook(buf, b.file);
-      manifest[b.file] = [];
-      for(const p of parsed){
-        const path = 'index/' + indexBase(b.file) + (parsed.length > 1 ? '-' + p.id : '') + '.json';
-        const payload = { id: p.id, title: p.title, author: p.author || '', pageCount: p.pageCount || (p.pages || []).length, pages: p.pages || [], toc: p.toc || [] };
-        const blob = await createBlob(b64FromUtf8(JSON.stringify(payload)));
-        treeEntries.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
-        manifest[b.file].push({ id: p.id, path });
+    const manifest = force ? {} : await readManifest();
+    const todo = books.filter(b => !(manifest[b.file] && manifest[b.file].length));
+    if(!todo.length){
+      showStatus('indexStatus', 'الفهرس مكتمل لكل الكتب ✅ (اختر «إعادة بناء الكل» لتحديثه)', true);
+      return;
+    }
+    let doneCount = books.length - todo.length;
+    for(const b of todo){
+      const pct = Math.round((doneCount / books.length) * 100);
+      const label = b.title || b.file;
+      showStatus('indexStatus', `${pct}% — جارِ تحليل: ${label} (${doneCount + 1} من ${books.length})`, true);
+      const prev = manifest[b.file];
+      try{
+        const parsed = await parseIndexBook(b);
+        const entries = [];
+        const paths = [];
+        for(const p of parsed){
+          const path = 'index/' + indexBase(b.file) + (parsed.length > 1 ? '-' + p.id : '') + '.json';
+          const payload = { id: p.id, title: p.title, author: p.author || '', pageCount: p.pageCount || (p.pages || []).length, pages: p.pages || [], toc: p.toc || [] };
+          const blob = await createBlob(b64FromUtf8(JSON.stringify(payload)));
+          entries.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
+          paths.push({ id: p.id, path });
+        }
+        manifest[b.file] = paths;
+        showStatus('indexStatus', `${pct}% — جارِ حفظ: ${label}`, true);
+        await commitIndexBook(entries, manifest, 'Index: ' + label);
+        saved++;
+        doneCount++;
+      }catch(e){
+        if(prev) manifest[b.file] = prev; else delete manifest[b.file];
+        failed.push(label + ': ' + e.message);
       }
     }
-    treeEntries.push({ path: 'index/manifest.json', mode: '100644', type: 'blob', content: JSON.stringify(manifest, null, 2) });
-    showStatus('indexStatus', 'جارِ حفظ الفهرس في عملية واحدة...', true);
-    const newTree = await createTree(baseTreeSha, treeEntries);
-    const newCommit = await createCommitObj('Build text index for ' + books.length + ' book(s)', newTree.sha, parentCommitSha);
-    await updateBranchRef(newCommit.sha);
-    showStatus('indexStatus', `تم بناء الفهرس لـ ${books.length} كتاب ✅`, true);
+    const pctEnd = Math.round((doneCount / books.length) * 100);
+    if(failed.length){
+      showStatus('indexStatus', `اكتمل ${pctEnd}%. حُفظ ${saved} كتاباً، وفشل ${failed.length}:\n` + failed.join('\n') + '\nاضغط الزر مرة أخرى لإكمال الباقي.', false);
+    }else{
+      showStatus('indexStatus', `تم بناء الفهرس ✅ (حُفظ ${saved} كتاباً)`, true);
+    }
   }catch(e){
-    showStatus('indexStatus', 'خطأ: ' + e.message, false);
+    showStatus('indexStatus', `توقفت العملية بعد حفظ ${saved} كتاباً. السبب: ` + e.message + ' — اضغط الزر لإكمال الباقي.', false);
+  }finally{
+    btn.disabled = false;
+    try{ if(lock) lock.release(); }catch(e){}
   }
-  btn.disabled = false;
 }
 
 </script>
