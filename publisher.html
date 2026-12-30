@@ -1716,7 +1716,9 @@ document.getElementById('testConnBtn').addEventListener('click', async () => {
   try{
     const s = getSettings();
     const data = await ghRequest(`/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}`, {method:'GET'});
-    showStatus('settingsStatus', 'نجح الاتصال ✅ المستودع: ' + data.full_name, true);
+    // المستودع عام فيُقرأ دون مفتاح، لذلك نتحقق من المفتاح نفسه عبر نقطة تتطلب تسجيل الدخول
+    const me = await ghRequest('/user', {method:'GET'});
+    showStatus('settingsStatus', 'نجح الاتصال ✅ المفتاح صالح للحساب: ' + me.login + ' — المستودع: ' + data.full_name, true);
   }catch(e){
     showStatus('settingsStatus', 'فشل الاتصال: ' + e.message, false);
   }
