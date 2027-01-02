@@ -86,6 +86,8 @@
   <label style="display:flex;align-items:center;gap:8px;margin:6px 0 10px"><input type="checkbox" id="forceRebuild" style="width:auto;margin:0"> إعادة بناء الكل من الصفر</label>
   <button id="buildIndexBtn">بناء الفهرس</button>
   <div class="status" id="indexStatus"></div>
+  <button id="buildSearchBtn" style="margin-top:12px">بناء ملفات البحث (search/)</button>
+  <div class="status" id="searchStatus"></div>
 </div>
 
 <div class="card">
@@ -704,6 +706,296 @@ function parseBook(buf, name) {
 </script>
 <script>
 /* ---------- بناء فهرس النصوص (index/): قابل للاستئناف، يحفظ كل كتاب فور انتهائه ---------- */
+/* ---------- ملفات البحث المضغوطة (search/): تُبنى من ملفات index/ الموجودة، بنفس منطق البحث في المكتبة ---------- */
+var ArSearch = (function () {
+  var LET = '\\u0621-\\u063A\\u0641-\\u064A\\u0671';
+  var DIA = '\\u064B-\\u065F\\u0670\\u0640\\u06D6-\\u06ED';
+  var TOK_SRC = '[' + LET + '][' + LET + DIA + ']*|[0-9\\u0660-\\u0669]+';
+  var DIA_RE = new RegExp('[' + DIA + ']', 'g');
+
+  function norm(s) {
+    return s.replace(DIA_RE, '')
+      .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+      .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ء/g, '')
+      .replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); });
+  }
+  var PRE3 = ['وال', 'فال', 'بال', 'كال'], PRE2 = ['ال', 'لل'], PRE1 = 'وفبكلسيتنا';
+  var SUF = ['هما', 'كما', 'ونه', 'ها', 'هم', 'هن', 'كم', 'كن', 'نا', 'ات', 'ون', 'ين', 'ان', 'ني', 'ته', 'تي', 'وا', 'ه', 'ي', 'ك', 'ا'];
+  function stem(w) {
+    var s = norm(w), i, p;
+    if (!s || s.length <= 3) return s;
+    var done = false;
+    for (i = 0; i < PRE3.length && !done; i++) { p = PRE3[i]; if (s.indexOf(p) === 0 && s.length - 3 >= 3) { s = s.slice(3); done = true; } }
+    for (i = 0; i < PRE2.length && !done; i++) { p = PRE2[i]; if (s.indexOf(p) === 0 && s.length - 2 >= 3) { s = s.slice(2); done = true; } }
+    if (!done && s.length >= 5 && PRE1.indexOf(s.charAt(0)) >= 0) s = s.slice(1);
+    for (i = 0; i < SUF.length; i++) {
+      p = SUF[i];
+      if (s.length - p.length >= 3 && s.slice(-p.length) === p) { s = s.slice(0, -p.length); break; }
+    }
+    return s;
+  }
+
+  function tokenRe() { return new RegExp(TOK_SRC, 'g'); }
+  function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+
+  /* ---- index ---- */
+  async function buildIndex(pages, onProgress) {
+    var vocab = new Map(), lens = new Uint32Array(pages.length), total = 0, re = tokenRe();
+    for (var k = 0; k < pages.length; k++) {
+      var t = pages[k].t, m, counts = new Map(), n = 0;
+      re.lastIndex = 0;
+      while ((m = re.exec(t)) !== null) {
+        var st = stem(m[0]); if (!st) continue;
+        n++;
+        var c = counts.get(st);
+        if (c === undefined) counts.set(st, 1); else counts.set(st, c + 1);
+        var e = vocab.get(st);
+        if (!e) { e = { df: 0, p: [], ex: '', exn: 0 }; vocab.set(st, e); }
+        if (!e.ex) e.ex = m[0].replace(DIA_RE, '');
+      }
+      counts.forEach(function (tf, st2) { var e2 = vocab.get(st2); e2.df++; e2.p.push(k, tf); });
+      lens[k] = n; total += n;
+      if (k % 600 === 599) { if (onProgress) onProgress(k / pages.length); await tick(); }
+    }
+    return { vocab: vocab, lens: lens, N: pages.length, avg: total / Math.max(1, pages.length), keys: null };
+  }
+
+  /* ---- fuzzy ---- */
+  function editDist(a, b, max) {
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > max) return max + 1;
+    var prev2 = null, prev = [], cur, i, j;
+    for (j = 0; j <= lb; j++) prev.push(j);
+    for (i = 1; i <= la; i++) {
+      cur = [i]; var rowMin = i;
+      for (j = 1; j <= lb; j++) {
+        var cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+        var v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        if (prev2 && i > 1 && j > 1 && a.charCodeAt(i - 1) === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === b.charCodeAt(j - 1)) v = Math.min(v, prev2[j - 2] + 1);
+        cur.push(v); if (v < rowMin) rowMin = v;
+      }
+      if (rowMin > max) return max + 1;
+      prev2 = prev; prev = cur;
+    }
+    return prev[lb];
+  }
+
+  function skel(s) { return s.replace(/[اويء]/g, ''); }
+  function expand(idx, q) {
+    if (!idx.keys) idx.keys = Array.from(idx.vocab.keys());
+    var qsk = skel(q), L = q.length, maxD = L >= 7 ? 2 : (L >= 4 ? 1 : 0), out = [];
+    for (var i = 0; i < idx.keys.length; i++) {
+      var key = idx.keys[i], kl = key.length, w = 0;
+      if (key === q) w = 1;
+      else {
+        if (qsk.length >= 3 && skel(key) === qsk) w = 0.85;
+        if (L >= 3 && kl > L && kl <= L + 3 && key.indexOf(q) === 0) w = 0.75;
+        else if (kl >= 3 && L > kl && L - kl <= 2 && q.indexOf(key) === 0) w = 0.65;
+        if (w < 0.5 && maxD && Math.abs(kl - L) <= maxD && (key.charAt(0) === q.charAt(0) || key.charAt(1) === q.charAt(1))) {
+          var d = editDist(q, key, maxD);
+          if (d <= maxD) w = Math.max(w, d <= 1 ? 0.5 : 0.35);
+        }
+      }
+      if (w > 0) out.push({ key: key, w: w, df: idx.vocab.get(key).df });
+    }
+    out.sort(function (a, b) { return b.w - a.w || b.df - a.df; });
+    return out.slice(0, 30);
+  }
+
+  function queryStems(q) {
+    var re = tokenRe(), m, seen = {}, out = [];
+    while ((m = re.exec(q)) !== null) {
+      var s = stem(m[0]); if (!s || seen[s]) continue; seen[s] = 1; out.push(s);
+    }
+    return out;
+  }
+
+  function window_(text, sets) {
+    var re = tokenRe(), m, ti = 0, pos = [], need = 0, present = {};
+    while ((m = re.exec(text)) !== null) {
+      var st = stem(m[0]);
+      for (var q = 0; q < sets.length; q++) if (sets[q].has(st)) { pos.push([q, m.index, ti]); present[q] = 1; }
+      ti++;
+    }
+    for (var qq in present) need++;
+    if (!pos.length) return null;
+    var cnt = {}, have = 0, best = null, l = 0;
+    for (var r = 0; r < pos.length; r++) {
+      var qi = pos[r][0]; cnt[qi] = (cnt[qi] || 0) + 1; if (cnt[qi] === 1) have++;
+      while (have === need) {
+        var span = pos[r][2] - pos[l][2] + 1;
+        if (!best || span < best.span) best = { span: span, at: pos[l][1] };
+        var ql = pos[l][0]; cnt[ql]--; if (cnt[ql] === 0) have--; l++;
+      }
+    }
+    return best || { span: 1, at: pos[0][1] };
+  }
+
+  /* ---- query ---- */
+  function search(idx, pages, query, opts) {
+    opts = opts || {};
+    var limit = opts.limit || 150, K1 = 1.2, B = 0.75;
+    var qs = queryStems(query);
+    if (!qs.length) return null;
+    var n = qs.length, sets = [], forms = [], keyAll = new Set(), perPage = new Map();
+    qs.forEach(function (q, qi) {
+      var cands = expand(idx, q), set = new Set();
+      cands.forEach(function (c) { set.add(c.key); keyAll.add(c.key); });
+      sets.push(set);
+      forms.push(cands.slice().sort(function (a, b) { return b.df * b.w - a.df * a.w; }).slice(0, 4).map(function (c) { return idx.vocab.get(c.key).ex; }));
+      var best = new Map();
+      cands.forEach(function (c) {
+        var e = idx.vocab.get(c.key), idf = Math.log(1 + (idx.N - e.df + 0.5) / (e.df + 0.5));
+        for (var i = 0; i < e.p.length; i += 2) {
+          var pg = e.p[i], tf = e.p[i + 1];
+          var s = c.w * idf * (tf * (K1 + 1)) / (tf + K1 * (1 - B + B * idx.lens[pg] / idx.avg));
+          if (s > (best.get(pg) || 0)) best.set(pg, s);
+        }
+      });
+      best.forEach(function (s, pg) {
+        var r = perPage.get(pg); if (!r) { r = { s: 0, c: 0 }; perPage.set(pg, r); }
+        r.s += s; r.c++;
+      });
+    });
+    var need = n <= 2 ? n : Math.ceil(n * 0.6), cand = [];
+    perPage.forEach(function (r, pg) {
+      if (r.c < need) return;
+      cand.push({ k: pg, base: r.s * Math.pow(r.c / n, 1.5), c: r.c });
+    });
+    cand.sort(function (a, b) { return b.base - a.base; });
+    var top = cand.slice(0, Math.max(limit * 2, 200)), hits = [];
+    top.forEach(function (h) {
+      var win = window_(pages[h.k].t, sets), score = h.base;
+      if (win && h.c >= 2) score *= 1 + 0.9 * Math.exp(-(win.span - h.c) / 6);
+      hits.push({ k: h.k, score: score, at: win ? win.at : 0 });
+    });
+    hits.sort(function (a, b) { return b.score - a.score; });
+    return { hits: hits.slice(0, limit), total: cand.length, keys: keyAll, forms: forms, words: n };
+  }
+
+  function markTokens(str, keys, esc) {
+    var re = tokenRe(), m, out = '', last = 0;
+    while ((m = re.exec(str)) !== null) {
+      if (keys.has(stem(m[0]))) {
+        out += esc(str.slice(last, m.index)) + '<mark>' + esc(m[0]) + '</mark>';
+        last = m.index + m[0].length;
+      }
+    }
+    return out + esc(str.slice(last));
+  }
+
+  return { buildIndex: buildIndex, search: search, markTokens: markTokens, stem: stem, norm: norm };
+})();
+
+function rawRepoUrl(path){
+  const s = getSettings();
+  return `https://raw.githubusercontent.com/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}/${encodeURIComponent(s.branch)}/${path.split('/').map(encodeURIComponent).join('/')}`;
+}
+function bytesToB64(u8){
+  let str = '';
+  for(let i = 0; i < u8.length; i += 0x8000){
+    str += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  }
+  return btoa(str);
+}
+async function gzipText(text){
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+/* index/<base>[-partN].json  →  search/<base>.json.gz */
+function searchPathFor(indexPath){
+  return 'search/' + indexPath.slice('index/'.length).replace(/(-part\d+)?\.json$/, '') + '.json.gz';
+}
+/* يجمع صفحات الكتاب من كل أجزائه بالترتيب */
+async function fetchIndexPages(entry){
+  const paths = entry.parts || [entry.path];
+  let pages = [], meta = null;
+  for(const p of paths){
+    const res = await fetch(rawRepoUrl(p), {cache:'no-cache'});
+    if(!res.ok) throw new Error('تعذر قراءة ' + p + ' (' + res.status + ')');
+    const part = await res.json();
+    pages = pages.concat(part.pages || []);
+    if(!meta) meta = part;
+  }
+  return { id: entry.id, title: meta.title, author: meta.author || '', pages: pages };
+}
+/* كومِت واحد لملف بحث واحد، مع إعادة المحاولة عند التعارض */
+async function commitSearchFile(entry, message){
+  let lastErr;
+  for(let attempt = 0; attempt < 5; attempt++){
+    try{
+      const ref = await getBranchRef();
+      const parentSha = ref.object.sha;
+      const parent = await getCommitObj(parentSha);
+      const tree = await createTree(parent.tree.sha, [entry]);
+      const commit = await createCommitObj(message, tree.sha, parentSha);
+      await updateBranchRef(commit.sha);
+      return;
+    }catch(e){ lastErr = e; if(/401/.test(String(e.message))) throw e; await sleep(1500 * (attempt + 1)); }
+  }
+  throw lastErr;
+}
+
+async function buildSearchAll(){
+  const btn = document.getElementById('buildSearchBtn');
+  const force = document.getElementById('forceRebuild').checked;
+  btn.disabled = true;
+  let lock = null;
+  try{ if(navigator.wakeLock){ lock = await navigator.wakeLock.request('screen'); } }catch(e){}
+  const failed = [];
+  let saved = 0, skipped = 0;
+  try{
+    showStatus('searchStatus', 'جارِ قراءة فهرس index/ من GitHub...', true);
+    const manifest = await readManifest();
+    const jobs = [];
+    Object.keys(manifest).forEach(function(file){
+      (manifest[file] || []).forEach(function(entry){ jobs.push({ file: file, entry: entry }); });
+    });
+    if(!jobs.length){
+      showStatus('searchStatus', 'لا يوجد فهرس بعد. ابنِ فهرس النصوص أولاً ثم أعد المحاولة.', false);
+      return;
+    }
+    for(let n = 0; n < jobs.length; n++){
+      const job = jobs[n];
+      const spath = searchPathFor(job.entry.path);
+      const label = job.file + (job.entry.id ? ' / ' + job.entry.id : '');
+      const pct = Math.round(n / jobs.length * 100);
+      try{
+        if(!force){
+          const existing = await getFileSha(spath);
+          if(existing && existing.sha){ skipped++; continue; }
+        }
+        showStatus('searchStatus', `${pct}% — جارِ قراءة: ${label}`, true);
+        const book = await fetchIndexPages(job.entry);
+        const idx = await ArSearch.buildIndex(book.pages, function(){});
+        const ser = { id: book.id, title: book.title, author: book.author, N: idx.N, avg: idx.avg, lens: Array.from(idx.lens), vocab: {} };
+        idx.vocab.forEach(function(e, k){ ser.vocab[k] = { df: e.df, p: e.p, ex: e.ex }; });
+        const gz = await gzipText(JSON.stringify(ser));
+        showStatus('searchStatus', `${pct}% — جارِ حفظ: ${label}`, true);
+        const blob = await createBlob(bytesToB64(gz));
+        await commitSearchFile({ path: spath, mode: '100644', type: 'blob', sha: blob.sha }, 'Search: ' + label);
+        saved++;
+      }catch(e){
+        failed.push(label + ': ' + e.message);
+        if(/401/.test(String(e.message))){
+          failed.push('توقفت العملية: خطأ 401، تحقّق من المفتاح ثم أعد الضغط.');
+          break;
+        }
+      }
+    }
+    if(failed.length){
+      showStatus('searchStatus', `حُفظ ${saved}، وتخطّي ${skipped} (موجود مسبقاً)، وفشل ${failed.length}:\n` + failed.join('\n') + '\nاضغط الزر مرة أخرى لإكمال الباقي.', false);
+    }else{
+      showStatus('searchStatus', `تم بناء ملفات البحث ✅ (حُفظ ${saved}، وتخطّي ${skipped} موجوداً مسبقاً)`, true);
+    }
+  }catch(e){
+    showStatus('searchStatus', `توقفت العملية بعد حفظ ${saved}. السبب: ` + e.message, false);
+  }finally{
+    btn.disabled = false;
+    try{ if(lock) await lock.release(); }catch(e){}
+  }
+}
+
 function indexBase(file){ return String(file).replace(/\.(epub|bok|pdf)$/i,''); }
 
 async function readManifest(){
@@ -1740,6 +2032,7 @@ document.getElementById('testConnBtn').addEventListener('click', async () => {
 });
 
 document.getElementById('buildIndexBtn').addEventListener('click', buildIndexAll);
+document.getElementById('buildSearchBtn').addEventListener('click', buildSearchAll);
 loadSettings();
 loadCategories();
 loadCurrentBooks();
