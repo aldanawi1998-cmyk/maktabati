@@ -760,6 +760,7 @@ async function buildIndexAll(){
       return;
     }
     let doneCount = books.length - todo.length;
+    let consecutive401 = 0;
     for(const b of todo){
       const pct = Math.round((doneCount / books.length) * 100);
       const label = b.title || b.file;
@@ -769,24 +770,38 @@ async function buildIndexAll(){
         const parsed = await parseIndexBook(b);
         const entries = [];
         const paths = [];
+        const CHUNK = 500;
         for(const p of parsed){
-          const path = 'index/' + indexBase(b.file) + (parsed.length > 1 ? '-' + p.id : '') + '.json';
-          const payload = { id: p.id, title: p.title, author: p.author || '', pageCount: p.pageCount || (p.pages || []).length, pages: p.pages || [], toc: p.toc || [] };
-          const blob = await createBlob(b64FromUtf8(JSON.stringify(payload)));
-          entries.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
-          paths.push({ id: p.id, path });
+          const base = 'index/' + indexBase(b.file) + (parsed.length > 1 ? '-' + p.id : '');
+          const allPages = p.pages || [];
+          const total = Math.max(1, Math.ceil(allPages.length / CHUNK));
+          const partPaths = [];
+          for(let k = 0; k < total; k++){
+            const path = total > 1 ? base + '-part' + (k + 1) + '.json' : base + '.json';
+            const payload = { id: p.id, title: p.title, author: p.author || '', pageCount: allPages.length || p.pageCount || 0, part: k + 1, parts: total, pages: allPages.slice(k * CHUNK, (k + 1) * CHUNK), toc: k === 0 ? (p.toc || []) : [] };
+            const blob = await createBlob(b64FromUtf8(JSON.stringify(payload)));
+            entries.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
+            partPaths.push(path);
+          }
+          paths.push({ id: p.id, path: partPaths[0], parts: partPaths });
         }
         manifest[b.file] = paths;
         showStatus('indexStatus', `${pct}% — جارِ حفظ: ${label}`, true);
         await commitIndexBook(entries, manifest, 'Index: ' + label);
         saved++;
         doneCount++;
+        consecutive401 = 0;
       }catch(e){
         if(prev) manifest[b.file] = prev; else delete manifest[b.file];
         failed.push(label + ': ' + e.message);
         if(/401/.test(String(e.message))){
-          failed.push('توقفت العملية: مفتاح GitHub غير صالح. اختبر الاتصال وأنشئ مفتاحاً جديداً إن لزم، ثم أعد الضغط.');
-          break;
+          consecutive401++;
+          if(consecutive401 >= 2){
+            failed.push('توقفت العملية: خطأ 401 تكرر كتابين متتاليين، فالمفتاح على الأرجح غير صالح. اختبر الاتصال ثم أعد الضغط.');
+            break;
+          }
+        }else{
+          consecutive401 = 0;
         }
       }
     }
