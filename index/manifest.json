@@ -642,5 +642,16 @@
         "index/myd93wmq-qn1wdh-البحر_المحيط_في_التفسير-part13.json"
       ]
     }
+  ],
+  "myd970x2-70c9kl-الكليات.bok": [
+    {
+      "id": 7037,
+      "path": "index/myd970x2-70c9kl-الكليات-part1.json",
+      "parts": [
+        "index/myd970x2-70c9kl-الكليات-part1.json",
+        "index/myd970x2-70c9kl-الكليات-part2.json",
+        "index/myd970x2-70c9kl-الكليات-part3.json"
+      ]
+    }
   ]
 }
