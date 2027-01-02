@@ -653,5 +653,18 @@
         "index/myd970x2-70c9kl-الكليات-part3.json"
       ]
     }
+  ],
+  "myda0i11-jzif9i-كشاف_اصطلاحات_الفنون_والعلوم.bok": [
+    {
+      "id": 2573,
+      "path": "index/myda0i11-jzif9i-كشاف_اصطلاحات_الفنون_والعلوم-part1.json",
+      "parts": [
+        "index/myda0i11-jzif9i-كشاف_اصطلاحات_الفنون_والعلوم-part1.json",
+        "index/myda0i11-jzif9i-كشاف_اصطلاحات_الفنون_والعلوم-part2.json",
+        "index/myda0i11-jzif9i-كشاف_اصطلاحات_الفنون_والعلوم-part3.json",
+        "index/myda0i11-jzif9i-كشاف_اصطلاحات_الفنون_والعلوم-part4.json",
+        "index/myda0i11-jzif9i-كشاف_اصطلاحات_الفنون_والعلوم-part5.json"
+      ]
+    }
   ]
 }
