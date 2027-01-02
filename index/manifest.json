@@ -471,5 +471,15 @@
         "index/my9j0o73-w7muwd-رفع_الأعلام_على_سلم_الأخضري.json"
       ]
     }
+  ],
+  "my9j0rht-vefbrn-تسديد_القواعد_في_شرح_تجريد_العقائد.bok": [
+    {
+      "id": 298,
+      "path": "index/my9j0rht-vefbrn-تسديد_القواعد_في_شرح_تجريد_العقائد-part1.json",
+      "parts": [
+        "index/my9j0rht-vefbrn-تسديد_القواعد_في_شرح_تجريد_العقائد-part1.json",
+        "index/my9j0rht-vefbrn-تسديد_القواعد_في_شرح_تجريد_العقائد-part2.json"
+      ]
+    }
   ]
 }
