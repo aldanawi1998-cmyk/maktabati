@@ -884,7 +884,7 @@ var ArSearch = (function () {
     return out + esc(str.slice(last));
   }
 
-  return { buildIndex: buildIndex, search: search, markTokens: markTokens, stem: stem, norm: norm };
+  return { buildIndex: buildIndex, search: search, markTokens: markTokens, stem: stem, norm: norm, tokenRe: tokenRe, DIA_RE: DIA_RE };
 })();
 
 function rawRepoUrl(path){
@@ -902,32 +902,90 @@ async function gzipText(text){
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
-/* index/<base>[-partN].json  →  search/<base>.json.gz */
-function searchPathFor(indexPath){
-  return 'search/' + indexPath.slice('index/'.length).replace(/(-part\d+)?\.json$/, '') + '.json.gz';
+
+/* ---- بناء ملفات البحث بالأجزاء: لا يُحمَّل الكتاب كله دفعة واحدة ----
+   search/<base>/stats.json.gz : N و avg و lens و df و ex لكل الكتاب
+   search/<base>/part-<n>.json.gz : مواضع الكلمات في صفحات الجزء n فقط (بأرقام الصفحات العامة) */
+function searchBaseFor(indexPath){
+  return 'search/' + indexPath.slice('index/'.length).replace(/(-part\d+)?\.json$/, '');
 }
-/* يجمع صفحات الكتاب من كل أجزائه بالترتيب */
-async function fetchIndexPages(entry){
-  const paths = entry.parts || [entry.path];
-  let pages = [], meta = null;
-  for(const p of paths){
-    const res = await fetch(rawRepoUrl(p), {cache:'no-cache'});
-    if(!res.ok) throw new Error('تعذر قراءة ' + p + ' (' + res.status + ')');
-    const part = await res.json();
-    pages = pages.concat(part.pages || []);
-    if(!meta) meta = part;
+function statsNew(){ return {N:0,total:0,lens:[],df:new Map(),ex:new Map()}; }
+function statsAdd(acc,pages){
+  const re = ArSearch.tokenRe();
+  for(const pg of pages){
+    const t = pg.t || ''; let m; let n = 0; const seen = new Set();
+    re.lastIndex = 0;
+    while((m = re.exec(t)) !== null){
+      const st = ArSearch.stem(m[0]); if(!st) continue;
+      n++; seen.add(st);
+      if(!acc.ex.has(st)) acc.ex.set(st, m[0].replace(ArSearch.DIA_RE, ''));
+    }
+    seen.forEach(function(st){ acc.df.set(st, (acc.df.get(st) || 0) + 1); });
+    acc.lens.push(n); acc.total += n; acc.N++;
   }
-  return { id: entry.id, title: meta.title, author: meta.author || '', pages: pages };
 }
-/* كومِت واحد لملف بحث واحد، مع إعادة المحاولة عند التعارض */
-async function commitSearchFile(entry, message){
+function statsFinish(acc){
+  const vocab = {};
+  acc.df.forEach(function(df, st){ vocab[st] = { df: df, ex: acc.ex.get(st) }; });
+  return { N: acc.N, avg: acc.total / Math.max(1, acc.N), lens: acc.lens, vocab: vocab };
+}
+function partPostings(pages, offset){
+  const re = ArSearch.tokenRe(); const out = {};
+  pages.forEach(function(pg, j){
+    const k = offset + j, t = pg.t || '', counts = new Map(); let m;
+    re.lastIndex = 0;
+    while((m = re.exec(t)) !== null){
+      const st = ArSearch.stem(m[0]); if(!st) continue;
+      counts.set(st, (counts.get(st) || 0) + 1);
+    }
+    counts.forEach(function(tf, st){ (out[st] || (out[st] = [])).push(k, tf); });
+  });
+  return out;
+}
+async function fetchIndexPart(p){
+  const res = await fetch(rawRepoUrl(p), {cache:'no-cache'});
+  if(!res.ok) throw new Error('تعذر قراءة ' + p + ' (' + res.status + ')');
+  return res.json();
+}
+/* يبني ملفات كتاب واحد ويعيدها كعناصر شجرة جاهزة للكومِت */
+async function buildSearchBook(entry){
+  const parts = entry.parts || [entry.path];
+  const base = searchBaseFor(entry.path);
+  const files = [];
+  // المرور الأول: الإحصاءات
+  const acc = statsNew();
+  let title = '', author = '';
+  for(const p of parts){
+    const part = await fetchIndexPart(p);
+    if(!title){ title = part.title || ''; author = part.author || ''; }
+    statsAdd(acc, part.pages || []);
+  }
+  const stats = statsFinish(acc);
+  const statsGz = await gzipText(JSON.stringify({ id: entry.id, title: title, author: author, N: stats.N, avg: stats.avg, lens: stats.lens, vocab: stats.vocab }));
+  const sb = await createBlob(bytesToB64(statsGz));
+  files.push({ path: base + '/stats.json.gz', mode: '100644', type: 'blob', sha: sb.sha });
+  // المرور الثاني: مواضع كل جزء، جزءاً بعد جزء
+  let offset = 0;
+  for(let n = 0; n < parts.length; n++){
+    const part = await fetchIndexPart(parts[n]);
+    const pages = part.pages || [];
+    const postings = partPostings(pages, offset);
+    const gz = await gzipText(JSON.stringify({ part: n + 1, offset: offset, postings: postings }));
+    offset += pages.length;
+    const b = await createBlob(bytesToB64(gz));
+    files.push({ path: base + '/part-' + (n + 1) + '.json.gz', mode: '100644', type: 'blob', sha: b.sha });
+  }
+  return files;
+}
+/* كومِت واحد لكل كتاب، مع إعادة المحاولة عند التعارض */
+async function commitSearchFiles(files, message){
   let lastErr;
   for(let attempt = 0; attempt < 5; attempt++){
     try{
       const ref = await getBranchRef();
       const parentSha = ref.object.sha;
       const parent = await getCommitObj(parentSha);
-      const tree = await createTree(parent.tree.sha, [entry]);
+      const tree = await createTree(parent.tree.sha, files);
       const commit = await createCommitObj(message, tree.sha, parentSha);
       await updateBranchRef(commit.sha);
       return;
@@ -957,23 +1015,18 @@ async function buildSearchAll(){
     }
     for(let n = 0; n < jobs.length; n++){
       const job = jobs[n];
-      const spath = searchPathFor(job.entry.path);
+      const base = searchBaseFor(job.entry.path);
       const label = job.file + (job.entry.id ? ' / ' + job.entry.id : '');
       const pct = Math.round(n / jobs.length * 100);
       try{
         if(!force){
-          const existing = await getFileSha(spath);
+          const existing = await getFileSha(base + '/stats.json.gz');
           if(existing && existing.sha){ skipped++; continue; }
         }
-        showStatus('searchStatus', `${pct}% — جارِ قراءة: ${label}`, true);
-        const book = await fetchIndexPages(job.entry);
-        const idx = await ArSearch.buildIndex(book.pages, function(){});
-        const ser = { id: book.id, title: book.title, author: book.author, N: idx.N, avg: idx.avg, lens: Array.from(idx.lens), vocab: {} };
-        idx.vocab.forEach(function(e, k){ ser.vocab[k] = { df: e.df, p: e.p, ex: e.ex }; });
-        const gz = await gzipText(JSON.stringify(ser));
+        showStatus('searchStatus', `${pct}% — جارِ قراءة وبناء: ${label}`, true);
+        const files = await buildSearchBook(job.entry);
         showStatus('searchStatus', `${pct}% — جارِ حفظ: ${label}`, true);
-        const blob = await createBlob(bytesToB64(gz));
-        await commitSearchFile({ path: spath, mode: '100644', type: 'blob', sha: blob.sha }, 'Search: ' + label);
+        await commitSearchFiles(files, 'Search: ' + label);
         saved++;
       }catch(e){
         failed.push(label + ': ' + e.message);
