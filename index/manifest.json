@@ -304,5 +304,18 @@
         "index/my492zzx-j0iyl6-شرح_الإرشاد_في_أصول_الإعتقاد_لمظفر_bok-part2.json"
       ]
     }
+  ],
+  "my495nmk-quk8hx-نهاية_العقول_في_دراية_الأصول.bok": [
+    {
+      "id": 325,
+      "path": "index/my495nmk-quk8hx-نهاية_العقول_في_دراية_الأصول-part1.json",
+      "parts": [
+        "index/my495nmk-quk8hx-نهاية_العقول_في_دراية_الأصول-part1.json",
+        "index/my495nmk-quk8hx-نهاية_العقول_في_دراية_الأصول-part2.json",
+        "index/my495nmk-quk8hx-نهاية_العقول_في_دراية_الأصول-part3.json",
+        "index/my495nmk-quk8hx-نهاية_العقول_في_دراية_الأصول-part4.json",
+        "index/my495nmk-quk8hx-نهاية_العقول_في_دراية_الأصول-part5.json"
+      ]
+    }
   ]
 }
