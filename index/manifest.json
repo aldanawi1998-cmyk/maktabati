@@ -533,5 +533,15 @@
         "index/my9jbbce-9kw49s-حاشية_العطار_الكبرى_على_مقولات_احمد_السجاعي.json"
       ]
     }
+  ],
+  "mybvs9hz-2jmlix-الملل_والنحل_للشهرستاني.bok": [
+    {
+      "id": 42745,
+      "path": "index/mybvs9hz-2jmlix-الملل_والنحل_للشهرستاني-part1.json",
+      "parts": [
+        "index/mybvs9hz-2jmlix-الملل_والنحل_للشهرستاني-part1.json",
+        "index/mybvs9hz-2jmlix-الملل_والنحل_للشهرستاني-part2.json"
+      ]
+    }
   ]
 }
