@@ -606,5 +606,20 @@
         "index/mycxqj0l-zagcfr-حاشية_العطار_الكبرى_على_مقولات_البليدي_(1).json"
       ]
     }
+  ],
+  "myd91j91-04qimm-13631.epub": [
+    {
+      "id": 43137871,
+      "path": "index/myd91j91-04qimm-13631-part1.json",
+      "parts": [
+        "index/myd91j91-04qimm-13631-part1.json",
+        "index/myd91j91-04qimm-13631-part2.json",
+        "index/myd91j91-04qimm-13631-part3.json",
+        "index/myd91j91-04qimm-13631-part4.json",
+        "index/myd91j91-04qimm-13631-part5.json",
+        "index/myd91j91-04qimm-13631-part6.json",
+        "index/myd91j91-04qimm-13631-part7.json"
+      ]
+    }
   ]
 }
