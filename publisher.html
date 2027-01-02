@@ -909,38 +909,29 @@ async function gzipText(text){
 function searchBaseFor(indexPath){
   return 'search/' + indexPath.slice('index/'.length).replace(/(-part\d+)?\.json$/, '');
 }
-function statsNew(){ return {N:0,total:0,lens:[],df:new Map(),ex:new Map()}; }
-function statsAdd(acc,pages){
-  const re = ArSearch.tokenRe();
-  for(const pg of pages){
-    const t = pg.t || ''; let m; let n = 0; const seen = new Set();
+/* مرور واحد لكل جزء: مواضعه + df المحلي + الأطوال. الأجزاء تُعالج بالترتيب، فيبقى أول ظهور للكلمة كما هو */
+function newAcc(){ return {N:0,total:0,lens:[],df:new Map(),ex:new Map()}; }
+function onePass(acc, pages, offset){
+  const re = ArSearch.tokenRe(); const postings = {}; const localDf = new Map();
+  pages.forEach(function(pg, j){
+    const k = offset + j, t = pg.t || '', counts = new Map(); let m, n = 0;
     re.lastIndex = 0;
     while((m = re.exec(t)) !== null){
       const st = ArSearch.stem(m[0]); if(!st) continue;
-      n++; seen.add(st);
+      n++;
+      counts.set(st, (counts.get(st) || 0) + 1);
       if(!acc.ex.has(st)) acc.ex.set(st, m[0].replace(ArSearch.DIA_RE, ''));
     }
-    seen.forEach(function(st){ acc.df.set(st, (acc.df.get(st) || 0) + 1); });
+    counts.forEach(function(tf, st){ (postings[st] || (postings[st] = [])).push(k, tf); localDf.set(st, (localDf.get(st) || 0) + 1); });
     acc.lens.push(n); acc.total += n; acc.N++;
-  }
+  });
+  localDf.forEach(function(c, st){ acc.df.set(st, (acc.df.get(st) || 0) + c); });
+  return postings;
 }
-function statsFinish(acc){
+function finishAcc(acc){
   const vocab = {};
   acc.df.forEach(function(df, st){ vocab[st] = { df: df, ex: acc.ex.get(st) }; });
   return { N: acc.N, avg: acc.total / Math.max(1, acc.N), lens: acc.lens, vocab: vocab };
-}
-function partPostings(pages, offset){
-  const re = ArSearch.tokenRe(); const out = {};
-  pages.forEach(function(pg, j){
-    const k = offset + j, t = pg.t || '', counts = new Map(); let m;
-    re.lastIndex = 0;
-    while((m = re.exec(t)) !== null){
-      const st = ArSearch.stem(m[0]); if(!st) continue;
-      counts.set(st, (counts.get(st) || 0) + 1);
-    }
-    counts.forEach(function(tf, st){ (out[st] || (out[st] = [])).push(k, tf); });
-  });
-  return out;
 }
 async function fetchIndexPart(p){
   const res = await fetch(rawRepoUrl(p), {cache:'no-cache'});
@@ -952,29 +943,22 @@ async function buildSearchBook(entry){
   const parts = entry.parts || [entry.path];
   const base = searchBaseFor(entry.path);
   const files = [];
-  // المرور الأول: الإحصاءات
-  const acc = statsNew();
-  let title = '', author = '';
-  for(const p of parts){
-    const part = await fetchIndexPart(p);
-    if(!title){ title = part.title || ''; author = part.author || ''; }
-    statsAdd(acc, part.pages || []);
-  }
-  const stats = statsFinish(acc);
-  const statsGz = await gzipText(JSON.stringify({ id: entry.id, title: title, author: author, N: stats.N, avg: stats.avg, lens: stats.lens, vocab: stats.vocab }));
-  const sb = await createBlob(bytesToB64(statsGz));
-  files.push({ path: base + '/stats.json.gz', mode: '100644', type: 'blob', sha: sb.sha });
-  // المرور الثاني: مواضع كل جزء، جزءاً بعد جزء
-  let offset = 0;
+  const acc = newAcc();
+  let title = '', author = '', offset = 0;
   for(let n = 0; n < parts.length; n++){
     const part = await fetchIndexPart(parts[n]);
+    if(!title){ title = part.title || ''; author = part.author || ''; }
     const pages = part.pages || [];
-    const postings = partPostings(pages, offset);
+    const postings = onePass(acc, pages, offset);
     const gz = await gzipText(JSON.stringify({ part: n + 1, offset: offset, postings: postings }));
     offset += pages.length;
     const b = await createBlob(bytesToB64(gz));
     files.push({ path: base + '/part-' + (n + 1) + '.json.gz', mode: '100644', type: 'blob', sha: b.sha });
   }
+  const stats = finishAcc(acc);
+  const statsGz = await gzipText(JSON.stringify({ id: entry.id, title: title, author: author, N: stats.N, avg: stats.avg, lens: stats.lens, vocab: stats.vocab }));
+  const sb = await createBlob(bytesToB64(statsGz));
+  files.push({ path: base + '/stats.json.gz', mode: '100644', type: 'blob', sha: sb.sha });
   return files;
 }
 /* كومِت واحد لكل كتاب، مع إعادة المحاولة عند التعارض */
