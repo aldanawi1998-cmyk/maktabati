@@ -514,5 +514,15 @@
         "index/my9j164z-dlq72j-الشفاء_الإلهيات_ط_المرعشي.json"
       ]
     }
+  ],
+  "my9jb7pp-m5bk6c-مقالات_الإسلاميين_ت_ريتر.bok": [
+    {
+      "id": 288,
+      "path": "index/my9jb7pp-m5bk6c-مقالات_الإسلاميين_ت_ريتر-part1.json",
+      "parts": [
+        "index/my9jb7pp-m5bk6c-مقالات_الإسلاميين_ت_ريتر-part1.json",
+        "index/my9jb7pp-m5bk6c-مقالات_الإسلاميين_ت_ريتر-part2.json"
+      ]
+    }
   ]
 }
